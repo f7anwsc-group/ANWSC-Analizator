@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071426">
+  <meta name="description" content="NetTools — скорость интернета, проверка доступности хостов и сайтов, полная диагностика подключения.">
+  <title>NetTools — скорость, доступность, диагностика</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="none" stroke="var(--accent)" stroke-width="3" stroke-dasharray="72 22" stroke-linecap="round" transform="rotate(-45 20 20)"/><circle cx="20" cy="20" r="6" fill="none" stroke="var(--dl)" stroke-width="3"/><circle cx="20" cy="20" r="2" fill="var(--text)"/></svg>
+      </span>
+      <div>
+        <h1>NetTools</h1>
+        <p>скорость · доступность · диагностика</p>
+      </div>
+    </div>
+    <button id="themeBtn" class="pill small" type="button">Светлая тема</button>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="Разделы">
+    <button class="tab active" data-tab="speed" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16a9 9 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 16l4-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16" r="1.6" fill="currentColor"/></svg>
+      <span>Скорость</span>
+    </button>
+    <button class="tab" data-tab="check" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 2.6 3 15.4 0 18M12 3c-3 2.6-3 15.4 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      <span>Хост</span>
+    </button>
+    <button class="tab" data-tab="diag" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2.5-7 4 14 2.5-7H22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Диагностика</span>
+    </button>
+    <button class="tab" data-tab="site" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9h18" stroke="currentColor" stroke-width="2"/><circle cx="6.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="9" cy="6.5" r=".8" fill="currentColor"/></svg>
+      <span>Сайт</span>
+    </button>
+    <button class="tab" data-tab="history" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>История</span>
+    </button>
+  </nav>
+
+  <main>
+    <!-- ================= СКОРОСТЬ ================= -->
+    <section id="tab-speed" class="panel">
+      <div id="netInfo" class="netinfo"><span class="dot"></span><span>Определяем подключение…</span></div>
+
+      <div class="card speed-card">
+        <div class="speed-top">
+          <div class="server-line"><span class="muted">Сервер</span> <b id="speedServer">—</b></div>
+          <label class="sound-pick"><span class="muted">Звук</span><select id="soundMode" aria-label="Звук во время замера"></select></label>
+        </div>
+
+        <div class="gauge">
+          <svg viewBox="0 0 320 180" aria-hidden="true">
+            <g id="gaugeTicks"></g>
+            <path d="M40,150 A120,120 0 0 1 280,150" fill="none" stroke="var(--stroke)" stroke-width="14" stroke-linecap="round"/>
+            <path id="gaugeArc" d="M40,150 A120,120 0 0 1 280,150" fill="none" stroke="var(--ping)" stroke-width="14" stroke-linecap="round" stroke-dasharray="376.99" stroke-dashoffset="376.99"/>
+            <g id="gaugeNeedle" transform="rotate(-90 160 150)">
+              <line x1="160" y1="150" x2="160" y2="64" stroke="var(--text)" stroke-width="4" stroke-linecap="round"/>
+            </g>
+            <circle cx="160" cy="150" r="9" fill="var(--surface)" stroke="var(--text)" stroke-width="3"/>
+          </svg>
+          <div class="gauge-center">
+            <div id="gaugeValue" class="gauge-value">0</div>
+            <div class="gauge-unit">Мбит/с</div>
+          </div>
+          <div id="gaugePhase" class="gauge-phase">ГОТОВ</div>
+        </div>
+
+        <div class="metrics">
+          <div class="metric">
+            <div class="metric-head"><span>Задержка</span><em>пинг</em></div>
+            <div class="metric-val"><b id="mPing">—</b><i>мс</i></div>
+            <div class="metric-sub" id="mPingSub">в покое</div>
+          </div>
+          <div class="metric">
+            <div class="metric-head"><span>Джиттер</span><em>разброс</em></div>
+            <div class="metric-val"><b id="mJitter">—</b><i>мс</i></div>
+            <div class="metric-sub" id="mJitterSub">в покое</div>
+          </div>
+          <div class="metric dl">
+            <div class="metric-head"><span>Загрузка</span><em>download</em></div>
+            <div class="metric-val"><b id="mDown">—</b><i>Мбит/с</i></div>
+            <div class="metric-sub" id="mDlLoaded">—</div>
+          </div>
+          <div class="metric ul">
+            <div class="metric-head"><span>Отдача</span><em>upload</em></div>
+            <div class="metric-val"><b id="mUp">—</b><i>Мбит/с</i></div>
+            <div class="metric-sub" id="mUlLoaded">—</div>
+          </div>
+        </div>
+
+        <div class="graph-wrap">
+          <div class="graph-head"><span id="graphTitle">Скорость по секундам</span><span class="muted small" id="graphHint">4 потока загрузки · 3 потока отдачи</span></div>
+          <canvas id="speedGraph" height="110"></canvas>
+        </div>
+
+        <button id="speedBtn" class="primary" type="button">НАЧАТЬ ТЕСТ</button>
+        <div id="speedStatus" class="status">Нажмите «Начать тест»: сначала пинг, затем загрузка и отдача по 15 секунд. Замер идёт напрямую к speedtest-ru.ru из вашего браузера или приложения.</div>
+
+        <div id="speedResult" class="result-box" hidden>
+          <div class="result-heading">Результат замера</div>
+          <div id="speedResultGrid" class="result-grid"></div>
+          <div id="speedVerdict" class="verdict"></div>
+          <div class="btn-row">
+            <button id="shareCardBtn" class="pill" type="button">Поделиться картинкой</button>
+            <button id="protocolBtn" class="pill" type="button">Протокол замера</button>
+            <button id="rateToggle" class="pill" type="button">Оценить провайдера</button>
+          </div>
+          <div id="rateBox" class="rate-box" hidden>
+            <div class="rate-title">Как вам ваш провайдер?</div>
+            <div id="rateStars" class="stars" role="radiogroup" aria-label="Оценка провайдера">
+              <button type="button" data-star="1" aria-label="1 из 5">1</button>
+              <button type="button" data-star="2" aria-label="2 из 5">2</button>
+              <button type="button" data-star="3" aria-label="3 из 5">3</button>
+              <button type="button" data-star="4" aria-label="4 из 5">4</button>
+              <button type="button" data-star="5" aria-label="5 из 5">5</button>
+            </div>
+            <textarea id="rateComment" rows="2" maxlength="300" placeholder="Короткий комментарий (необязательно)"></textarea>
+            <div class="btn-row"><button id="rateSend" class="pill primary-small" type="button">Отправить</button><span id="rateStatus" class="muted small"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <p class="note">Тест повторяет методику speedtest-ru.ru: 15 запросов задержки, затем 15 секунд загрузки в 4 потока и 15 секунд отдачи в 3 потока. «Под нагрузкой» показывает, растёт ли задержка при полной загрузке канала (bufferbloat). Для честного результата отключите VPN и фоновые загрузки.</p>
+    </section>
+
+    <!-- ================= ПРОВЕРКА ХОСТА ================= -->
+    <section id="tab-check" class="panel" hidden>
+      <div class="card">
+        <div class="field">
+          <label for="hostInput">Хост или URL</label>
+          <input id="hostInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com">
+        </div>
+        <div id="portRow" class="field" hidden>
+          <label for="portInput">Порт</label>
+          <input id="portInput" type="text" inputmode="numeric" value="80" placeholder="80">
+        </div>
+        <div class="field">
+          <span class="label">Тип проверки</span>
+          <div id="typePills" class="pills">
+            <button class="pill active" data-type="ping" type="button">PING</button>
+            <button class="pill" data-type="http" type="button">HTTP</button>
+            <button class="pill" data-type="dns" type="button">DNS</button>
+            <button class="pill" data-type="tcp" type="button">TCP</button>
+            <button class="pill" data-type="udp" type="button">UDP</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Узлов для проверки</span>
+          <div id="nodePills" class="pills">
+            <button class="pill" data-nodes="3" type="button">3</button>
+            <button class="pill active" data-nodes="5" type="button">5</button>
+            <button class="pill" data-nodes="10" type="button">10</button>
+            <button class="pill" data-nodes="20" type="button">20</button>
+          </div>
+        </div>
+        <div class="field">
+          <div class="nodes-head">
+            <span class="label">Узлы проверки</span>
+            <button id="nodesToggle" class="link" type="button">выбрать узлы ▾</button>
+          </div>
+          <div id="nodesSummary" class="muted small">Автоматически: любые узлы check-host.net</div>
+          <div id="nodesPanel" class="nodes-panel" hidden>
+            <div id="nodePresets" class="pills small-pills"></div>
+            <div id="nodeList" class="node-list"><div class="muted small">Загружаем список узлов…</div></div>
+          </div>
+        </div>
+        <button id="checkBtn" class="primary" type="button">ПРОВЕРИТЬ</button>
+        <div class="status-line">
+          <div id="checkSpinner" class="spinner" hidden></div>
+          <div id="checkSummary" class="status">Выберите тип проверки и узел, затем нажмите «Проверить».</div>
+        </div>
+      </div>
+
+      <div id="reportCard" class="card report-card" hidden>
+        <div class="report-top">
+          <b>Отчёт проверки</b>
+          <a id="reportOpen" class="pill small" target="_blank" rel="noopener" href="#">Открыть на check-host.net</a>
+        </div>
+        <div id="reportLink" class="report-link mono"></div>
+        <div class="btn-row">
+          <button id="reportCopy" class="pill small" type="button">Копировать ссылку</button>
+          <button id="reportText" class="pill small" type="button">Копировать отчёт</button>
+          <button id="reportShare" class="pill small" type="button">Поделиться</button>
+        </div>
+      </div>
+
+      <div id="checkStats" class="check-stats" hidden></div>
+      <div id="results"></div>
+
+      <p class="note">Проверки выполняются с узлов check-host.net по всему миру. «Копировать отчёт» собирает полный текстовый отчёт по всем узлам, постоянная ссылка ведёт на страницу результатов check-host.net.</p>
+    </section>
+
+    <!-- ================= ДИАГНОСТИКА ================= -->
+    <section id="tab-diag" class="panel" hidden>
+      <div class="card">
+        <div class="card-title">Полная диагностика подключения</div>
+        <p class="muted small">17 проверок по методике speedtest-ru.ru: подключение и VPN, IPv6, доступность 19 сервисов и 8 сайтов, HTTP/3 и TLS, WebRTC и NAT, нестандартные порты, DoH, установка соединения, стабильность и потери, отклик под нагрузкой, зарубежный канал, один поток против восьми и стабильность скорости по секундам. Полный прогон занимает около двух минут и создаёт заметную нагрузку на канал.</p>
+        <button id="diagBtn" class="primary" type="button">ЗАПУСТИТЬ ДИАГНОСТИКУ</button>
+        <div class="progress"><i id="diagProgress"></i></div>
+        <div class="status-line">
+          <div id="diagSpinner" class="spinner" hidden></div>
+          <div id="diagStatus" class="status">Готово к запуску. Тяжёлые проверки идут последовательно, чтобы не мешать друг другу.</div>
+        </div>
+        <div id="diagStats" class="check-stats" hidden></div>
+      </div>
+      <div id="diagList"></div>
+      <p class="note">Диагностика показывает, что именно ограничивает интернет: Wi-Fi, перегруз канала, провайдер, VPN, DNS или фильтрация. Тяжёлые фазы (нагрузка, потери, скорость) не запускайте одновременно с тестом скорости.</p>
+    </section>
+
+    <!-- ================= ПРОВЕРКА САЙТА ================= -->
+    <section id="tab-site" class="panel" hidden>
+      <div class="card">
+        <div class="field">
+          <label for="siteInput">Адрес сайта</label>
+          <div class="input-row">
+            <input id="siteInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com">
+            <button id="siteBtn" class="primary inline" type="button">ПРОВЕРИТЬ</button>
+          </div>
+        </div>
+        <div class="status-line">
+          <div id="siteSpinner" class="spinner" hidden></div>
+          <div id="siteStatus" class="status">Введите домен: проверим доступность из вашей сети и с сервера, отклик, DNS, узлы, HTTPS, хостинг, DNS-записи и WHOIS.</div>
+        </div>
+        <div id="siteSummary" class="site-summary" hidden>
+          <div id="siteGrade" class="grade">A</div>
+          <div class="grade-info">
+            <div id="siteGradeWord" class="grade-word">отлично</div>
+            <div id="siteHost" class="muted small"></div>
+          </div>
+          <div id="siteCounts" class="check-stats mini"></div>
+        </div>
+        <div class="btn-row" id="siteActions" hidden>
+          <button id="siteCopy" class="pill small" type="button">Копировать отчёт</button>
+          <a id="siteCheckHost" class="pill small" target="_blank" rel="noopener" href="#">Проверить на check-host.net</a>
+        </div>
+      </div>
+      <div id="siteList"></div>
+      <p class="note">Подробный отчёт: доступность из вашей сети и с нашего сервера, отклик, DNS через Google и Cloudflare, узлы сайта, IPv6, стабильность соединения, переадресации, сертификат HTTPS, протокол и сжатие, хостинг и CDN, NS/MX-записи и данные о домене.</p>
+    </section>
+
+    <!-- ================= ИСТОРИЯ ================= -->
+    <section id="tab-history" class="panel" hidden>
+      <div class="history-head">
+        <div>
+          <div class="card-title">История</div>
+          <div class="muted small">Замеры скорости, проверки хостов и сайтов хранятся на этом устройстве</div>
+        </div>
+        <button id="clearHistory" class="pill small" type="button">Очистить</button>
+      </div>
+      <div id="historyEmpty" class="empty">
+        <div class="empty-title">Пока пусто</div>
+        <div class="muted small">Запустите тест скорости, проверку хоста или сайта — результат появится здесь.</div>
+      </div>
+      <div id="historyList" class="hist-list"></div>
+    </section>
+  </main>
+
+  <footer class="foot">NetTools · скорость — speedtest-ru.ru · проверки — check-host.net</footer>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<div id="protocolModal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Протокол замера скорости">
+    <div class="modal-head">
+      <b>Протокол замера скорости</b>
+      <button id="protocolClose" class="modal-close" type="button" aria-label="Закрыть">×</button>
+    </div>
+    <div id="protocolContent" class="protocol"></div>
+    <div class="btn-row">
+      <button id="protocolPrint" class="pill small" type="button">Печать / PDF</button>
+      <button id="protocolCopy" class="pill small" type="button">Копировать текст</button>
+      <button id="protocolSave" class="pill small" type="button">Скачать HTML</button>
+    </div>
+  </div>
+</div>
+
+<script src="sound.js"></script>
+<script src="diag.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
