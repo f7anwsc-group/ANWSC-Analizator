@@ -1,9 +1,0 @@
-{
-  "name": "nettools",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Кроссплатформенное приложение: тест скорости speedtest-ru.ru и проверка доступности хостов check-host.net",
-  "scripts": {
-    "start": "node server.js"
-  }
-}

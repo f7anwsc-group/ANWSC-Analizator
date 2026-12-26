@@ -1,6 +1,6 @@
 # NetTools — скорость, доступность и диагностика интернета
 
-Кроссплатформенное приложение (веб/PWA + Android), объединяющее возможности speedtest-ru.ru и check-host.net:
+Кроссплатформенное приложение (веб/PWA + Android), объединяющее возможности speedtest-ru.ru и check-host.net. Сервер переписан на **Rust** (один статический бинарник, без Node.js и без зависимостей на устройстве).
 
 - **Скорость** — тест по методике speedtest-ru.ru: 15 замеров задержки, загрузка (4 потока × 15 с) и отдача (3 потока × 15 с), график по секундам, задержка под нагрузкой (bufferbloat), оценка A–F и развёрнутый вывод, 9 звуковых режимов во время замера (щелчки, тон, парктроник, монетки, дождь, модем, синтвейв, двигатель), карточка результата PNG, протокол замера (печать/PDF, копирование, скачивание HTML), оценка провайдера, отправка результата на сервис, история.
 - **Хост** — проверки через check-host.net: PING, HTTP, DNS, TCP, UDP; число узлов 3/5/10/20 или ручной выбор до 20 узлов по странам и регионам; результаты по каждому узлу со статусами, сводка, полный текстовый отчёт, ссылка на check-host.net, шаринг, история.
@@ -10,16 +10,28 @@
 
 Интерфейс на русском, светлая и тёмная темы, адаптивная вёрстка (нижняя навигация на телефоне).
 
-## Запуск как веб-приложение / PWA
+## Сервер на Rust (статика + прокси)
 
 ```bash
-node server.js
+cargo build --release
+./target/release/nettools-server
+# или готовый бинарник: ./dist/nettools-server
 # открыть http://localhost:8080
 ```
 
-Зависимостей нет — нужен только Node.js 18+. `PORT` можно переопределить: `PORT=3000 node server.js`.
+`PORT` можно переопределить: `PORT=3000 ./dist/nettools-server`. Нужен только Rust (для сборки); в рантайме — ни Node.js, ни файлов, ни внешних зависимостей.
 
-Сервер отдаёт статику из `web/` и проксирует запросы через `/proxy?url=...` (GET и POST) к `check-host.net` и `speedtest-ru.ru` — нужно для браузера, так как эти API не отдают CORS-заголовки для части методов (проверка сайта, оценка провайдера, отчёты). Тест скорости идёт напрямую из браузера.
+Что делает сервер:
+- отдаёт `web/` из **встроенных в бинарник** ресурсов (`include_bytes!`): 11 файлов, ничего не читается с диска;
+- **gzip**-сжатие всех ассетов на этапе сборки (HTML 19 КБ → 5 КБ, JS 92 КБ → 24 КБ, CSS 29 КБ → 6 КБ) и отдача с `Content-Encoding: gzip` по `Accept-Encoding`;
+- **ETag** (FNV-1a) и ответ `304 Not Modified` по `If-None-Match`;
+- **CORS-прокси** `/proxy?url=...` (GET и POST) к `check-host.net` и `speedtest-ru.ru` — нужен браузеру для методов без CORS-заголовков (проверка сайта, оценка провайдера, отчёты). Разрешены только эти домены и поддомены, только HTTPS;
+- асинхронный HTTP/1.1 с keep-alive на tokio + hyper, TLS 1.2/1.3 на rustls (кейс-проверка сертификатов по встроенным корням webpki-roots), лимиты тел 1 МБ (запрос) и 8 МБ (ответ), таймауты 10 с на соединение и 40 с на проксирование;
+- заголовки `nosniff`, `Cache-Control: no-cache` для статики и `no-store` для прокси; корректная остановка по `Ctrl+C`.
+
+Оптимизации на клиенте: точечное обновление карточек диагностики и проверки сайта (перерисовывается только изменившийся элемент, а не весь список), Service Worker кэширует оболочку на случай офлайна.
+
+Сборка — статический ELF (musl) для aarch64: `dist/nettools-server`, ~2,6 МБ.
 
 ## Android-приложение
 
@@ -40,8 +52,10 @@ ANDROID_HOME=/opt/android-sdk gradle assembleDebug --offline
 
 ```
 NetTools/
-  server.js              Node-сервер: статика + /proxy (check-host.net, speedtest-ru.ru)
-  package.json
+  Cargo.toml             Rust-сервер (tokio, hyper, rustls, url; flate2 для сборки)
+  Cargo.lock
+  build.rs               встраивание web/ в бинарник: gzip-9, ETag, MIME
+  src/main.rs            HTTP-сервер: статика + /proxy + /health
   web/
     index.html           разметка: Скорость / Хост / Диагностика / Сайт / История + протокол
     styles.css           тёмная и светлая темы, адаптив
@@ -52,10 +66,10 @@ NetTools/
     manifest.webmanifest PWA-манифест
     icons/               иконки приложения
   android/               WebView-обёртка (Java, package com.nettools.app)
-  dist/                  готовый APK (NetTools-debug.apk)
+  dist/                  готовые сборки: NetTools-debug.apk и nettools-server
 ```
 
 ## Источники
 
-- Скорость и диагностика: `https://speedtest-ru.ru` — `/backend/ip`, `/backend/servers`, `/backend/session`, `/backend/ping`, `/backend/download`, `/backend/upload`, `/backend/result`, `/backend/rate`, `/backend/checks`, `/backend/site`, `/backend/site/inspect`, `/backend/ws`, `/cdns` (DoH), `cloudflare-dns.com` / `dns.google`
+- Скорость и диагностика: `https://speedtest-ru.ru` — `/backend/ip`, `/backend/servers`, `/backend/session`, `/backend/ping`, `/backend/download`, `/backend/upload`, `/backend/result`, `/backend/rate`, `/backend/checks`, `/backend/site`, `/backend/site/inspect`, `/backend/ws`, `cloudflare-dns.com` / `dns.google`
 - Проверки: `https://check-host.net` — `/nodes/hosts`, `/check-ping|http|dns|tcp|udp`, `/check-result/{id}`

@@ -89,6 +89,39 @@
       (it.html || '') +
       (it.advice ? '<div class="diag-advice">' + esc(it.advice) + '</div>' : '') + '</div>';
   }
+  function strHash(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  function itemSig(it) {
+    return (it.status || '') + '|' + (it.title || '') + '|' + (it.text || '') + '|' +
+      (it.advice || '') + '|' + strHash(it.html || '');
+  }
+  function renderItemList(containerId, items) {
+    var box = $(containerId);
+    if (!box) return;
+    if (box.children.length !== items.length) {
+      while (box.children.length > items.length) box.removeChild(box.lastElementChild);
+    }
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var sig = itemSig(it);
+      var cur = box.children[i];
+      if (cur && cur.dataset && cur.dataset.sig === sig) continue;
+      var tmp = document.createElement('div');
+      tmp.innerHTML = diagItemHtml(it);
+      var node = tmp.firstElementChild;
+      if (!node) continue;
+      node.dataset.sig = sig;
+      if (cur) box.replaceChild(node, cur);
+      else box.appendChild(node);
+    }
+    while (box.children.length > items.length) box.removeChild(box.lastElementChild);
+  }
   async function speedPost(path, bodyObj, tmo) {
     var body = JSON.stringify(bodyObj);
     var init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body };
@@ -1825,7 +1858,7 @@
     el.className = 'status' + (cls ? ' ' + cls : '');
   }
   function renderDiag(items) {
-    $('#diagList').innerHTML = items.map(diagItemHtml).join('');
+    renderItemList('#diagList', items);
     var D = window.NetToolsDiag;
     if (!D) return;
     var s = D.summary(items);
@@ -1921,7 +1954,7 @@
       (s.bad ? statHtml('проблемы', s.bad, 'bad') : '') + (s.pending ? statHtml('ожидание', s.pending, 'info') : '');
     $('#siteActions').hidden = !st.done;
     if (st.host) $('#siteCheckHost').href = 'https://check-host.net/check-http?host=' + encodeURIComponent('https://' + st.host);
-    $('#siteList').innerHTML = items.map(diagItemHtml).join('');
+    renderItemList('#siteList', items);
   }
   function buildSiteReport() {
     var st = siteState.state;
