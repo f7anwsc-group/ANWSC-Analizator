@@ -1051,7 +1051,7 @@
     }).join('') + '<p class="p-note"><b>Вывод:</b> ' + esc(verdictText) + '</p>';
   }
   function protocolText(data) {
-    var out = ['NetTools — протокол замера скорости', ''];
+    var out = ['ANWSC(A) — протокол замера скорости', ''];
     data.sections.forEach(function (sec) {
       out.push(sec.title.toUpperCase());
       sec.rows.forEach(function (r) { out.push(r[0] + ': ' + r[1]); });
@@ -1061,15 +1061,15 @@
     return out.join('\n');
   }
   function protocolDoc(data) {
-    return '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>Протокол замера — NetTools</title><style>' +
+    return '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>Протокол замера — ANWSC(A)</title><style>' +
       'body{font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;max-width:680px;margin:32px auto;padding:0 20px;color:#0e1b2e;font-size:14px;line-height:1.55}' +
       'h1{font-size:22px;margin:0 0 4px}h2{font-size:13px;color:#5d7190;font-weight:400;margin:0 0 22px}' +
       'h3{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#5d7190;margin:20px 0 6px}' +
       '.p-row{display:flex;justify-content:space-between;gap:16px;padding:5px 0;border-bottom:1px dashed #d8e2ef}.p-row span{color:#5d7190;flex:none}.p-row b{text-align:right;overflow-wrap:anywhere}' +
       '.p-note{color:#5d7190;font-size:13px;margin-top:16px}.foot{margin-top:26px;font-size:12px;color:#5d7190}' +
-      '</style></head><body><h1>Протокол замера скорости</h1><h2>NetTools · ' + esc(data.when) + '</h2>' +
+      '</style></head><body><h1>Протокол замера скорости</h1><h2>ANWSC(A) · ' + esc(data.when) + '</h2>' +
       protocolBodyHtml(data.sections, data.verdictText) +
-      '<p class="foot">NetTools — скорость интернета, проверка хостов и сайтов, диагностика · speedtest-ru.ru</p></body></html>';
+      '<p class="foot">ANWSC(A) — скорость интернета, проверка хостов и сайтов, диагностика · speedtest-ru.ru</p></body></html>';
   }
 
   (function initProtocol() {
@@ -1122,7 +1122,7 @@
     x.textAlign = 'left'; x.textBaseline = 'alphabetic';
     x.fillStyle = '#eaf2ff';
     x.font = '800 56px ' + FONT;
-    x.fillText('NetTools', 84, 132);
+    x.fillText('ANWSC(A)', 84, 132);
     x.fillStyle = '#8ea5c4';
     x.font = '600 26px ' + FONT;
     x.fillText('СКОРОСТЬ ИНТЕРНЕТА', 84, 180);
@@ -1178,7 +1178,7 @@
 
     var prov = [ip.isp || ip.org || '', ip.cityRu || ip.city || ''].filter(Boolean).join(' · ');
     x.fillStyle = '#eaf2ff'; x.font = '600 32px ' + FONT;
-    x.fillText(fitText(x, prov || 'NetTools', W - 168), 84, 1138);
+    x.fillText(fitText(x, prov || 'ANWSC(A)', W - 168), 84, 1138);
     x.fillStyle = '#8ea5c4'; x.font = '500 28px ' + FONT;
     var when;
     try { when = new Date(time).toLocaleString('ru-RU', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
@@ -1188,7 +1188,7 @@
     x.strokeStyle = 'rgba(142,165,196,.2)'; x.lineWidth = 2;
     x.beginPath(); x.moveTo(84, 1252); x.lineTo(W - 84, 1252); x.stroke();
     x.fillStyle = '#8ea5c4'; x.font = '600 26px ' + FONT;
-    x.fillText('speedtest-ru.ru · NetTools', 84, 1308);
+    x.fillText('speedtest-ru.ru · ANWSC(A)', 84, 1308);
     return c;
   }
 
@@ -1203,7 +1203,7 @@
         try {
           var file = new File([blob], name, { type: 'image/png' });
           if (navigator.canShare({ files: [file] })) {
-            navigator.share({ files: [file], title: 'Скорость интернета', text: 'Замер NetTools' }).catch(function () {
+            navigator.share({ files: [file], title: 'Скорость интернета', text: 'Замер ANWSC(A)' }).catch(function () {
               saveBlob(blob, name).then(function (res) { toast(res === 'ok' ? 'Карточка сохранена' : 'Карточка скачивается…'); });
             });
             return;
@@ -1666,7 +1666,7 @@
 
   function buildCheckReport() {
     var lines = [];
-    lines.push('NetTools — отчёт проверки ' + typeTitle(CHECK.type));
+    lines.push('ANWSC(A) — отчёт проверки ' + typeTitle(CHECK.type));
     lines.push('Запрос: ' + CHECK.query);
     lines.push('Узлов запрошено: ' + (CHECK.nodeList.length || CHECK.count));
     if (CHECK.link) lines.push('Ссылка: ' + CHECK.link);
@@ -1968,7 +1968,7 @@
     var g = st.grade || D.inspectGrade(items);
     var s = D.summary(items);
     var lines = [];
-    lines.push('NetTools — отчёт проверки сайта');
+    lines.push('ANWSC(A) — отчёт проверки сайта');
     lines.push('Сайт: ' + st.host);
     lines.push('Дата: ' + fmtTime(st.startedAt || Date.now()));
     lines.push('Оценка: ' + g.letter + ' — ' + g.word + ' · без замечаний: ' + s.ok + ' · внимание: ' + s.warn + ' · проблемы: ' + s.bad);

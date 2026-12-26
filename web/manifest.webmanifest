@@ -1,6 +1,6 @@
 {
-  "name": "NetTools — скорость и доступность",
-  "short_name": "NetTools",
+  "name": "ANWSC(A) — скорость и доступность",
+  "short_name": "ANWSC(A)",
   "description": "Тест скорости speedtest-ru.ru и проверка доступности хостов check-host.net с узлов по всему миру",
   "start_url": "./index.html",
   "scope": "./",

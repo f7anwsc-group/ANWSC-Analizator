@@ -97,7 +97,7 @@ public class MainActivity extends AppCompatActivity {
                 c.setReadTimeout(25000);
                 c.setUseCaches(false);
                 c.setRequestProperty("Accept", "application/json");
-                c.setRequestProperty("User-Agent", "NetTools Android/1.0");
+                c.setRequestProperty("User-Agent", "ANWSC(A) Android/1.0");
                 if (body != null && !body.isEmpty() && !"GET".equalsIgnoreCase(method)) {
                     c.setDoOutput(true);
                     c.setRequestProperty("Content-Type", contentType == null || contentType.isEmpty() ? "application/json" : contentType);

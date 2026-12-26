@@ -476,7 +476,7 @@
       });
       return c;
     });
-    var data = { tool: 'NetTools', version: 2, capturedAt: new Date().toISOString(), frames: clean };
+    var data = { tool: 'ANWSC(A)', version: 2, capturedAt: new Date().toISOString(), frames: clean };
     var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     var name = 'nettools-capture-' + fileStamp(new Date()) + '.json';
     saveBlob(blob, name).then(function (res) {

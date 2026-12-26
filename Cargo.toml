@@ -2,7 +2,7 @@
 name = "nettools-server"
 version = "2.0.0"
 edition = "2021"
-description = "NetTools: статика (встроенная, gzip + ETag) и CORS-прокси для проверок скорости и доступности"
+description = "ANWSC(A): статика (встроенная, gzip + ETag) и CORS-прокси для проверок скорости и доступности"
 publish = false
 
 [[bin]]

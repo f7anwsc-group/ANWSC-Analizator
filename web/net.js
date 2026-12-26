@@ -62,7 +62,7 @@
       dns_failed: 'Не удалось разрешить имя — проверьте адрес или DNS.',
       scan_timeout: 'Скан занял слишком много времени. Сузьте диапазон портов.',
       bad_request: 'Сервер не понял запрос.',
-      network: 'Нет связи с сервером NetTools.'
+      network: 'Нет связи с сервером ANWSC(A).'
     })[code] || ('Ошибка: ' + code);
   }
 
@@ -181,7 +181,7 @@
       if (data.open === 0) h.toast('Открытых портов не найдено');
     } catch (e) {
       var aborted = e && e.name === 'AbortError';
-      var msg = aborted ? 'Скан прерван по таймауту.' : 'Нет связи с сервером NetTools.';
+      var msg = aborted ? 'Скан прерван по таймауту.' : 'Нет связи с сервером ANWSC(A).';
       if (status) status.textContent = msg;
       h.toast(msg);
     } finally {

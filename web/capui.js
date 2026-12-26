@@ -248,7 +248,7 @@
     var tone = statusTone(f);
     var req = reqText(f);
     var resp = respText(f);
-    var layerNote = f.via === 'proxy' ? 'через локальный /proxy сервера NetTools' :
+    var layerNote = f.via === 'proxy' ? 'через локальный /proxy сервера ANWSC(A)' :
       (f.via === 'android' ? 'нативный HTTP-мост NetKit (Android)' : 'напрямую из браузера/WebView');
     var statusLine = f.err ? '<div class="diag-advice">Ошибка: ' + esc(f.err) + '</div>' : '';
     var frameLayer = '<details open class="frame-layer"><summary>Кадр (Frame)</summary><div class="frame-body mono">' +
