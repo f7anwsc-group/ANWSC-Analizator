@@ -216,6 +216,10 @@
     $$('.tab').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
     $$('.panel').forEach(function (p) { p.hidden = p.id !== 'tab-' + name; });
     if (name === 'history') renderHistory();
+    if (name === 'net') {
+      if (window.NetToolsCap && window.NetToolsCap.refresh) window.NetToolsCap.refresh();
+      if (window.NetToolsNet && window.NetToolsNet.refresh) window.NetToolsNet.refresh();
+    }
   }
   $$('.tab').forEach(function (b) { b.addEventListener('click', function () { showTab(b.dataset.tab); }); });
 
@@ -1449,7 +1453,7 @@
     if (c === 'invalid_port') return 'Некорректный порт. Укажите число от 1 до 65535.';
     if (c === 'blacklisted') return 'Этот адрес запрещён для проверки сервисом.';
     if (c === 'no_proxy' || (c === 'network' && !IS_ANDROID)) {
-      return 'В браузере проверки check-host.net идут через локальный сервер: запустите «node server.js» и откройте http://localhost:8080. В Android-приложении работает напрямую.';
+      return 'В браузере проверки check-host.net идут через локальный сервер: запустите «./nettools-server» (Rust) и откройте http://localhost:8080. В Android-приложении работает напрямую.';
     }
     if (c === 'network') return 'Нет связи с check-host.net. Проверьте интернет и повторите.';
     if (c === 'bad_response') return 'Сервис вернул неожиданный ответ. Попробуйте ещё раз.';

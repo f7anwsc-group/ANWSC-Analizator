@@ -1,5 +1,5 @@
-const CACHE = 'nettools-v3';
-const SHELL = ['./', './index.html', './styles.css', './sound.js', './diag.js', './app.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
+const CACHE = 'nettools-v4';
+const SHELL = ['./', './index.html', './styles.css', './sound.js', './diag.js', './cap.js', './capui.js', './net.js', './app.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -14,7 +14,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.includes('/proxy')) return;
+  if (url.pathname.includes('/proxy') || url.pathname.includes('/scan') || url.pathname.includes('/resolve')) return;
   e.respondWith(
     fetch(req).then((res) => {
       if (res && res.status === 200 && res.type === 'basic') {
