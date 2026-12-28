@@ -86,13 +86,84 @@
     var tone = isOpen ? 'ok' : (r.state === 'filtered' ? 'warn' : 'info');
     var label = isOpen ? 'открыт' : (r.state === 'filtered' ? 'фильтр' : 'закрыт');
     var svc = r.service || (isOpen ? 'служба не определена' : '');
+    var extra = '';
+    if (r.web) {
+      var w = r.web, wb = ['HTTP ' + w.status + (w.server ? ' · ' + w.server : '')];
+      if (w.powered) wb.push(w.powered);
+      wb.push('HSTS ' + (w.hsts ? 'да' : 'нет') + ' · CSP ' + (w.csp ? 'да' : 'нет') + ' · X-Frame ' + (w.xfo ? 'да' : 'нет'));
+      extra += '<div class="scan-banner mono">' + h.esc(wb.join(' · ')) + '</div>';
+    }
+    if (r.tls) {
+      var t = r.tls, tb = [];
+      if (t.handshake_failed) tb.push('TLS-рукопожатие не удалось');
+      else {
+        tb.push(t.protocol || 'TLS');
+        if (t.subject) tb.push('CN: ' + t.subject);
+        if (t.issuer) tb.push('CA: ' + t.issuer);
+        if (t.days_left != null) tb.push(t.days_left < 0 ? 'срок истёк ' + (-t.days_left) + ' дн. назад' : 'действует ещё ' + t.days_left + ' дн.');
+        if (t.self_signed) tb.push('самоподписанный');
+      }
+      extra += '<div class="scan-banner mono">' + h.esc(tb.join(' · ')) + '</div>';
+    }
+    if (r.probe && r.probe.info) {
+      extra += '<div class="scan-banner mono">' + (r.probe.ok ? 'проба: ' : 'проба (защищено): ') + h.esc(r.probe.info) + '</div>';
+    }
     return '<div class="scan-item' + (isOpen ? ' open' : '') + '">' +
       '<span class="scan-port mono">' + r.port + '</span>' +
       '<span class="scan-svc">' + h.esc(svc) + '</span>' +
       '<span class="chip ' + tone + '">' + label + '</span>' +
       '<span class="scan-ms mono">' + (r.ms != null ? r.ms + ' мс' : '') + '</span>' +
-      (r.banner ? '<div class="scan-banner mono">' + h.esc(r.banner) + '</div>' : '') +
+      (r.banner ? '<div class="scan-banner mono">' + h.esc(r.banner) + '</div>' : '') + extra +
       '</div>';
+  }
+
+  var SEV_LABEL = { critical: 'критично', high: 'высокий', medium: 'средний', low: 'низкий', info: 'инфо', unknown: 'неизвестно' };
+  var SEV_TONE = { critical: 'bad', high: 'bad', medium: 'warn', low: 'info', info: 'info', unknown: 'info' };
+  function vulnHtml(v) {
+    if (!v) return '';
+    if (!v.total) {
+      return '<div class="vuln-box"><div class="vuln-head"><b>Уязвимости открытых портов</b> <span class="chip ok">не обнаружено</span></div>' +
+        '<div class="muted small">Проверены баннеры и версии ПО, TLS-сертификаты, HTTP-заголовки и активные пробы Redis/Memcached/Docker/Elasticsearch. Это эвристика, а не полный пентест.</div></div>';
+    }
+    var findings = v.findings || [];
+    var items = findings.map(function (f) {
+      var cves = (f.cves && f.cves.length) ? '<span class="mono">' + h.esc(f.cves.join(', ')) + '</span>' : '';
+      var btn = f.cveQuery ? ' <button class="pill small" type="button" data-cve-query="' + h.esc(f.cveQuery) + '">CVE онлайн</button>' : '';
+      return '<div class="vuln-item sev-' + h.esc(f.severity) + '">' +
+        '<div class="vuln-head"><span class="chip ' + (SEV_TONE[f.severity] || 'info') + '">' + h.esc(SEV_LABEL[f.severity] || f.severity) + '</span> ' +
+        '<b>' + h.esc(f.title) + '</b> <span class="mono muted">порт ' + f.port + '</span></div>' +
+        '<div class="vuln-detail">' + h.esc(f.detail) + '</div>' +
+        (f.fix ? '<div class="vuln-fix">Исправление: ' + h.esc(f.fix) + '</div>' : '') +
+        ((cves || btn) ? '<div class="vuln-cves">' + cves + btn + '</div>' : '') +
+        '<div class="vuln-cve-out" hidden></div>' +
+        '</div>';
+    }).join('');
+    return '<div class="vuln-box"><div class="vuln-head"><b>Уязвимости открытых портов</b> ' +
+      '<span class="chip ' + (SEV_TONE[v.level] || 'info') + '">риск: ' + h.esc(SEV_LABEL[v.level] || v.level) + ' (' + (v.score || 0) + ')</span> ' +
+      '<span class="muted small">найдено: ' + v.total + '</span></div>' +
+      '<div class="muted small">Оценка по баннерам/версиям, TLS, HTTP-заголовкам и активным пробам. «CVE онлайн» ищет известные CVE продукта в базе CIRCL (может быть много записей — сверяйте версию). <button class="pill small" type="button" data-ai-scan="1">AI-анализ</button></div>' +
+      items + '</div>';
+  }
+
+  function loadCves(btn) {
+    var q = btn.getAttribute('data-cve-query');
+    var out = btn.closest('.vuln-item').querySelector('.vuln-cve-out');
+    out.hidden = false;
+    out.innerHTML = '<div class="muted small">Запрос CVE для ' + h.esc(q) + '…</div>';
+    fetch('/cve?product=' + encodeURIComponent(q), { cache: 'no-store' }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); }).then(function (res) {
+      var d = res.d || {};
+      if (!res.ok || d.error) {
+        out.innerHTML = '<div class="muted small">Не удалось получить CVE: ' + h.esc(d.error || ('http ' + res.status)) + '</div>';
+        return;
+      }
+      var items = d.items || [];
+      if (!items.length) { out.innerHTML = '<div class="muted small">CVE для «' + h.esc(q) + '» не найдено.</div>'; return; }
+      out.innerHTML = '<div class="muted small">Найдено в CIRCL: ' + items.length + ' (топ по CVSS)</div>' + items.map(function (c) {
+        return '<div class="cve-row"><span class="chip ' + (SEV_TONE[c.severity] || 'info') + '">' + h.esc(c.score != null ? c.score : '—') + '</span> ' +
+          '<a href="' + h.esc(c.url) + '" target="_blank" rel="noopener" class="mono">' + h.esc(c.id) + '</a> ' +
+          '<span class="muted small">' + h.esc(c.published || '') + '</span><div class="cve-sum">' + h.esc(c.summary || '') + '</div></div>';
+      }).join('');
+    }).catch(function () { out.innerHTML = '<div class="muted small">Нет связи с сервером.</div>'; });
   }
 
   function renderScanResults() {
@@ -131,9 +202,22 @@
       html += '<div class="btn-row"><button id="scanToggleClosed" class="pill small" type="button">' +
         (state.showClosed ? 'Скрыть закрытые' : 'Показать закрытые') + ' (' + closed.length + ')</button></div>';
     }
+    html += vulnHtml(d.vulns);
     box.innerHTML = html;
     var tc = $('#scanToggleClosed');
     if (tc) tc.addEventListener('click', function () { state.showClosed = !state.showClosed; renderScanResults(); });
+    $$('#scanResults [data-ai-scan]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var api = window.NetToolsApi;
+        if (api && api.askAi) api.askAi(true, '');
+        else h.toast('Модуль API не загрузился');
+      });
+    });
+    $$('#scanResults [data-cve-query]').forEach(function (b) {
+      if (b.dataset.bound) return;
+      b.dataset.bound = '1';
+      b.addEventListener('click', function () { loadCves(b); });
+    });
   }
 
   async function runScan() {
@@ -208,7 +292,8 @@
   }
 
   window.NetToolsNet = {
-    refresh: function () { if (state.last) renderScanResults(); }
+    refresh: function () { if (state.last) renderScanResults(); },
+    last: function () { return state.last; }
   };
   initNetUi();
 })();

@@ -219,6 +219,7 @@
     if (name === 'net') {
       if (window.NetToolsCap && window.NetToolsCap.refresh) window.NetToolsCap.refresh();
       if (window.NetToolsNet && window.NetToolsNet.refresh) window.NetToolsNet.refresh();
+      if (window.NetToolsWifiUi && window.NetToolsWifiUi.refresh) window.NetToolsWifiUi.refresh();
     }
   }
   $$('.tab').forEach(function (b) { b.addEventListener('click', function () { showTab(b.dataset.tab); }); });
@@ -2019,6 +2020,13 @@
           ok: s.ok, warn: s.warn, bad: s.bad, info: s.info,
           status: s.bad ? 'bad' : s.warn ? 'warn' : 'ok'
         });
+        try {
+          if (window.NetToolsOutage && st.host) {
+            var oh = $('#outageHost');
+            if (oh) oh.value = st.host;
+            window.NetToolsOutage.check(st.host);
+          }
+        } catch (e) {}
       } else {
         setSiteStatus('Проверка остановлена.', '');
       }

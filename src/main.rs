@@ -6,18 +6,26 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
-use rustls::pki_types::ServerName;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use serde_json::json;
 use std::convert::Infallible;
 use std::error::Error;
 use std::net::{IpAddr, SocketAddr};
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 use tokio_rustls::TlsConnector;
+use tokio::sync::Mutex;
 use url::Url;
+
+mod ai;
+mod outage;
+mod vuln;
+mod wifi;
 
 include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
@@ -30,6 +38,47 @@ type BoxError = Box<dyn Error + Send + Sync>;
 
 struct State {
     tls: TlsConnector,
+    probe_tls: TlsConnector,
+    cve_cache: Mutex<HashMap<String, (Instant, String)>>,
+    outage_cache: Mutex<HashMap<String, (Instant, String)>>,
+}
+
+#[derive(Debug)]
+struct NoVerify(Arc<rustls::crypto::CryptoProvider>);
+
+impl ServerCertVerifier for NoVerify {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
 }
 
 fn plain(status: StatusCode, msg: &'static str) -> Response<Full<Bytes>> {
@@ -63,6 +112,14 @@ fn host_allowed(host: &str) -> bool {
         || h.ends_with(".check-host.net")
         || h == "speedtest-ru.ru"
         || h.ends_with(".speedtest-ru.ru")
+        || h == "detector404.ru"
+        || h.ends_with(".detector404.ru")
+        || h == "downdetector.com"
+        || h.ends_with(".downdetector.com")
+        || h == "2ip.io"
+        || h.ends_with(".2ip.io")
+        || h == "virustotal.com"
+        || h.ends_with(".virustotal.com")
 }
 
 fn query_param(query: &str, name: &str) -> Option<String> {
@@ -144,7 +201,8 @@ async fn proxy_upstream(
     method: Method,
     content_type: Option<String>,
     body: Bytes,
-) -> Result<(Option<String>, Bytes), BoxError> {
+    extra_headers: Vec<(&'static str, String)>,
+) -> Result<(StatusCode, Option<String>, Bytes), BoxError> {
     let host_header = if port == 443 {
         host.clone()
     } else {
@@ -163,6 +221,9 @@ async fn proxy_upstream(
             header::CONTENT_TYPE,
             content_type.unwrap_or_else(|| "application/json".to_string()),
         );
+    }
+    for (k, v) in extra_headers {
+        rb = rb.header(k, v);
     }
     let up_req = rb.body(Full::new(body))?;
 
@@ -189,7 +250,7 @@ async fn proxy_upstream(
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
-    Ok((content_type, bytes))
+    Ok((parts.status, content_type, bytes))
 }
 
 async fn handle_proxy(
@@ -238,6 +299,13 @@ async fn handle_proxy(
         None => parsed.path().to_string(),
     };
 
+    let mut extra: Vec<(&'static str, String)> = Vec::new();
+    if let Some(key) = headers.get("x-apikey").and_then(|v| v.to_str().ok()) {
+        let k = key.trim();
+        if !k.is_empty() && k.len() <= 400 && k.chars().all(|c| c.is_ascii_graphic()) {
+            extra.push(("x-apikey", k.to_string()));
+        }
+    }
     let fut = proxy_upstream(
         state,
         host,
@@ -246,9 +314,10 @@ async fn handle_proxy(
         up_method,
         content_type,
         body_bytes,
+        extra,
     );
     match tokio::time::timeout(PROXY_TIMEOUT, fut).await {
-        Ok(Ok((ctype, bytes))) => Response::builder()
+        Ok(Ok((_status, ctype, bytes))) => Response::builder()
             .status(StatusCode::OK)
             .header(
                 header::CONTENT_TYPE,
@@ -348,14 +417,14 @@ fn service_name(port: u16) -> &'static str {
 fn is_http_plain(port: u16) -> bool {
     matches!(
         port,
-        80 | 3000 | 5000 | 7001 | 8000 | 8008 | 8080 | 8081 | 8888 | 9000 | 9090
+        80 | 3000 | 5000 | 5001 | 7001 | 8000 | 8008 | 8080 | 8081 | 8161 | 8888 | 9000 | 9090 | 2375 | 9200
     )
 }
 
 fn is_tls_port(port: u16) -> bool {
     matches!(
         port,
-        443 | 465 | 636 | 853 | 990 | 993 | 995 | 8443 | 8883 | 9443 | 4443 | 5061
+        443 | 465 | 636 | 853 | 990 | 993 | 995 | 8443 | 8883 | 9443 | 4443 | 5061 | 2376
     )
 }
 
@@ -376,32 +445,126 @@ fn clean_banner(buf: &[u8]) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect()
 }
 
-fn parse_http_banner(buf: &[u8]) -> String {
-    let s = String::from_utf8_lossy(buf);
-    let mut parts: Vec<String> = Vec::new();
-    let mut lines = s.split("\r\n");
-    if let Some(status) = lines.next() {
-        let st = status.trim();
-        if st.starts_with("HTTP/") {
-            parts.push(st.chars().take(60).collect());
-        }
+fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
     }
-    for l in lines {
-        if l.is_empty() {
-            break;
-        }
-        let low = l.to_ascii_lowercase();
-        if low.starts_with("server:") || low.starts_with("location:") {
-            parts.push(l.trim().chars().take(70).collect());
-        }
-        if parts.len() >= 3 {
-            break;
-        }
-    }
-    parts.join(" · ")
+    hay.windows(needle.len()).position(|w| w == needle)
 }
 
-async fn scan_one(ip: IpAddr, port: u16, host: String) -> serde_json::Value {
+fn parse_http(buf: &[u8], tls: bool) -> Option<(String, serde_json::Value, String)> {
+    if !buf.starts_with(b"HTTP/") {
+        return None;
+    }
+    let (head, body) = match find_subslice(buf, b"\r\n\r\n") {
+        Some(i) => (&buf[..i], &buf[i + 4..]),
+        None => (buf, &b""[..]),
+    };
+    let text = String::from_utf8_lossy(head);
+    let mut lines = text.split("\r\n");
+    let status_line = lines.next().unwrap_or("").trim();
+    let status: u64 = status_line.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let mut server = String::new();
+    let mut powered = String::new();
+    let mut location = String::new();
+    let (mut hsts, mut csp, mut xfo, mut xcto) = (false, false, false, false);
+    for l in lines {
+        let Some((k, v)) = l.split_once(':') else { continue };
+        let k = k.trim().to_ascii_lowercase();
+        let v = v.trim();
+        match k.as_str() {
+            "server" => server = v.chars().take(120).collect(),
+            "x-powered-by" => powered = v.chars().take(80).collect(),
+            "strict-transport-security" => hsts = true,
+            "content-security-policy" | "content-security-policy-report-only" => csp = true,
+            "x-frame-options" => xfo = true,
+            "x-content-type-options" => {
+                if v.to_ascii_lowercase().contains("nosniff") {
+                    xcto = true;
+                }
+            }
+            "location" => location = v.chars().take(120).collect(),
+            _ => {}
+        }
+    }
+    let mut parts: Vec<String> = vec![status_line.chars().take(60).collect()];
+    if !server.is_empty() {
+        parts.push(format!("Server: {}", server));
+    }
+    if !powered.is_empty() {
+        parts.push(format!("X-Powered-By: {}", powered));
+    }
+    if !location.is_empty() {
+        parts.push(format!("Location: {}", location));
+    }
+    let banner = parts.join(" · ");
+    let web = json!({
+        "status": status,
+        "server": server,
+        "powered": powered,
+        "hsts": hsts,
+        "csp": csp,
+        "xfo": xfo,
+        "xcto": xcto,
+        "tls": tls,
+    });
+    let body_snip: String = String::from_utf8_lossy(body).chars().take(4096).collect();
+    Some((banner, web, body_snip))
+}
+
+fn parse_cert(der: &[u8]) -> Option<serde_json::Value> {
+    let (_, cert) = x509_parser::parse_x509_certificate(der).ok()?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
+    let not_after = cert.validity().not_after.timestamp();
+    let subject = cert
+        .subject()
+        .iter_common_name()
+        .next()
+        .and_then(|a| a.as_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let issuer = cert
+        .issuer()
+        .iter_common_name()
+        .next()
+        .and_then(|a| a.as_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let self_signed = !subject.is_empty() && subject == issuer;
+    Some(json!({
+        "subject": subject,
+        "issuer": issuer,
+        "not_after": not_after,
+        "days_left": not_after - now,
+        "self_signed": self_signed,
+    }))
+}
+
+async fn http_exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, host: &str) -> Vec<u8> {
+    let req = format!(
+        "GET / HTTP/1.0\r\nHost: {}\r\nUser-Agent: ANWSC(A)/2.0\r\nAccept: */*\r\nConnection: close\r\n\r\n",
+        host
+    );
+    if stream.write_all(req.as_bytes()).await.is_err() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut buf = [0u8; 2048];
+    loop {
+        match tokio::time::timeout(Duration::from_millis(1100), stream.read(&mut buf)).await {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
+            Ok(Ok(n)) => {
+                out.extend_from_slice(&buf[..n]);
+                if out.len() >= 8192 {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+async fn scan_one(ip: IpAddr, port: u16, host: String, probe_tls: TlsConnector) -> serde_json::Value {
     let sa = SocketAddr::new(ip, port);
     let t0 = Instant::now();
     match tokio::time::timeout(PORT_TIMEOUT, TcpStream::connect(sa)).await {
@@ -409,22 +572,110 @@ async fn scan_one(ip: IpAddr, port: u16, host: String) -> serde_json::Value {
             let ms = t0.elapsed().as_millis();
             let _ = stream.set_nodelay(true);
             let mut banner = String::new();
+            let mut web: Option<serde_json::Value> = None;
+            let mut tls_info: Option<serde_json::Value> = None;
+            let mut probe: Option<serde_json::Value> = None;
+
             if is_http_plain(port) {
-                let req = format!(
-                    "HEAD / HTTP/1.0\r\nHost: {}\r\nUser-Agent: NetTools/2.0\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-                    host
-                );
-                if stream.write_all(req.as_bytes()).await.is_ok() {
-                    let mut buf = vec![0u8; 2048];
-                    if let Ok(Ok(n)) =
-                        tokio::time::timeout(Duration::from_millis(900), stream.read(&mut buf)).await
-                    {
-                        if n > 0 {
-                            banner = parse_http_banner(&buf[..n]);
+                let raw = http_exchange(&mut stream, &host).await;
+                if let Some((b, w, body)) = parse_http(&raw, false) {
+                    banner = b;
+                    if port == 2375 {
+                        if let Ok(j) = serde_json::from_str::<serde_json::Value>(&body) {
+                            if let Some(v) = j.get("Version").and_then(|x| x.as_str()) {
+                                probe = Some(json!({"ok": true, "info": format!("Docker Engine {}", v)}));
+                            }
+                        }
+                    } else if port == 9200 {
+                        if let Ok(j) = serde_json::from_str::<serde_json::Value>(&body) {
+                            let ver = j.pointer("/version/number").and_then(|x| x.as_str()).unwrap_or("");
+                            if !ver.is_empty() {
+                                let name = j.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                                probe = Some(json!({"ok": true, "info": format!("Elasticsearch {} {}", ver, name).trim().to_string()}));
+                            }
+                        }
+                    }
+                    web = Some(w);
+                } else if !raw.is_empty() {
+                    banner = clean_banner(&raw);
+                }
+            } else if port == 6379 || port == 11211 {
+                let cmd: &[u8] = if port == 6379 { b"*1\r\n$4\r\nPING\r\n" } else { b"version\r\n" };
+                let _ = stream.write_all(cmd).await;
+                let mut buf = vec![0u8; 1024];
+                if let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(750), stream.read(&mut buf)).await {
+                    if n > 0 {
+                        let raw = &buf[..n];
+                        if raw.starts_with(b"HTTP/") {
+                            if let Some((b, w, _)) = parse_http(raw, false) {
+                                banner = b;
+                                web = Some(w);
+                            }
+                        } else {
+                            banner = clean_banner(raw);
+                            let s = String::from_utf8_lossy(raw);
+                            if port == 6379 && s.starts_with('+') && s.to_ascii_uppercase().contains("PONG") {
+                                probe = Some(json!({"ok": true, "info": "PING -> +PONG (без пароля)"}));
+                            } else if port == 11211 && s.starts_with("VERSION ") {
+                                probe = Some(json!({"ok": true, "info": s.trim().chars().take(80).collect::<String>()}));
+                            } else if s.contains("NOAUTH") {
+                                probe = Some(json!({"ok": false, "info": "NOAUTH (требуется пароль)"}));
+                            }
                         }
                     }
                 }
-            } else if !is_tls_port(port) {
+            } else if is_tls_port(port) {
+                drop(stream);
+                let tls_res = tokio::time::timeout(Duration::from_millis(2500), async {
+                    let tcp = TcpStream::connect(sa).await?;
+                    let _ = tcp.set_nodelay(true);
+                    let name = ServerName::try_from(host.clone())
+                        .unwrap_or_else(|_| ServerName::try_from("localhost").expect("static name"));
+                    let tls = probe_tls.connect(name, tcp).await?;
+                    Ok::<_, BoxError>(tls)
+                })
+                .await;
+                match tls_res {
+                    Ok(Ok(mut tls)) => {
+                        let proto;
+                        let mut cert_json: Option<serde_json::Value> = None;
+                        {
+                            let (_, conn) = tls.get_ref();
+                            proto = match conn.protocol_version() {
+                                Some(rustls::ProtocolVersion::TLSv1_2) => "TLSv1.2",
+                                Some(rustls::ProtocolVersion::TLSv1_3) => "TLSv1.3",
+                                _ => "",
+                            };
+                            if let Some(certs) = conn.peer_certificates() {
+                                if let Some(leaf) = certs.first() {
+                                    cert_json = parse_cert(leaf);
+                                }
+                            }
+                        }
+                        let mut t = json!({"protocol": proto});
+                        if let Some(c) = cert_json {
+                            if let (Some(t_obj), Some(c_obj)) = (t.as_object_mut(), c.as_object()) {
+                                for (k, v) in c_obj {
+                                    if k != "not_after" {
+                                        t_obj.insert(k.clone(), v.clone());
+                                    }
+                                }
+                            }
+                        }
+                        tls_info = Some(t);
+                        let raw = http_exchange(&mut tls, &host).await;
+                        if let Some((b, w, _)) = parse_http(&raw, true) {
+                            banner = b;
+                            web = Some(w);
+                        } else if !raw.is_empty() {
+                            banner = clean_banner(&raw);
+                        }
+                    }
+                    _ => {
+                        tls_info = Some(json!({"protocol": "", "handshake_failed": true}));
+                    }
+                }
+            } else {
                 let mut buf = vec![0u8; 512];
                 let mut got = 0usize;
                 if let Ok(Ok(n)) =
@@ -433,29 +684,42 @@ async fn scan_one(ip: IpAddr, port: u16, host: String) -> serde_json::Value {
                     got = n;
                 }
                 if got > 0 {
-                    banner = clean_banner(&buf[..got]);
-                } else {
-                    let req = format!(
-                        "HEAD / HTTP/1.0\r\nHost: {}\r\nUser-Agent: NetTools/2.0\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-                        host
-                    );
-                    if stream.write_all(req.as_bytes()).await.is_ok() {
-                        let mut hb = vec![0u8; 2048];
-                        if let Ok(Ok(n)) =
-                            tokio::time::timeout(Duration::from_millis(900), stream.read(&mut hb)).await
-                        {
-                            if n > 0 {
-                                banner = parse_http_banner(&hb[..n]);
-                            }
+                    if buf[..got].starts_with(b"HTTP/") {
+                        if let Some((b, w, _)) = parse_http(&buf[..got], false) {
+                            banner = b;
+                            web = Some(w);
+                        } else {
+                            banner = clean_banner(&buf[..got]);
                         }
+                    } else {
+                        banner = clean_banner(&buf[..got]);
+                    }
+                } else {
+                    let raw = http_exchange(&mut stream, &host).await;
+                    if let Some((b, w, _)) = parse_http(&raw, false) {
+                        banner = b;
+                        web = Some(w);
+                    } else if !raw.is_empty() {
+                        banner = clean_banner(&raw);
                     }
                 }
             }
+
             let mut svc = service_name(port).to_string();
             if svc.is_empty() && banner.starts_with("HTTP/") {
                 svc = "http".to_string();
             }
-            json!({"port": port, "state": "open", "ms": ms, "service": svc, "banner": banner})
+            let mut obj = json!({"port": port, "state": "open", "ms": ms, "service": svc, "banner": banner});
+            if let Some(w) = web {
+                obj["web"] = w;
+            }
+            if let Some(t) = tls_info {
+                obj["tls"] = t;
+            }
+            if let Some(p) = probe {
+                obj["probe"] = p;
+            }
+            obj
         }
         Ok(Err(e)) => {
             let state = if e.kind() == std::io::ErrorKind::ConnectionRefused {
@@ -561,7 +825,7 @@ async fn handle_resolve(uri: Uri) -> Response<Full<Bytes>> {
     )
 }
 
-async fn handle_scan(body: Incoming, headers: &HeaderMap) -> Response<Full<Bytes>> {
+async fn handle_scan(body: Incoming, headers: &HeaderMap, state: &State) -> Response<Full<Bytes>> {
     if !same_origin_only(headers) {
         return plain(StatusCode::FORBIDDEN, "forbidden");
     }
@@ -609,7 +873,7 @@ async fn handle_scan(body: Incoming, headers: &HeaderMap) -> Response<Full<Bytes
             while set.len() < SCAN_CONCURRENCY {
                 match it.next() {
                     Some(p) => {
-                        set.spawn(scan_one(primary, p, host.clone()));
+                        set.spawn(scan_one(primary, p, host.clone(), state.probe_tls.clone()));
                     }
                     None => break,
                 }
@@ -629,6 +893,7 @@ async fn handle_scan(body: Incoming, headers: &HeaderMap) -> Response<Full<Bytes
         .iter()
         .filter(|r| r.get("state").and_then(|s| s.as_str()) == Some("open"))
         .count();
+    let vulns = vuln::analyze(&results);
     json_body(
         json!({
             "host": host,
@@ -638,10 +903,50 @@ async fn handle_scan(body: Incoming, headers: &HeaderMap) -> Response<Full<Bytes
             "scanned": results.len(),
             "open": open,
             "elapsed_ms": t0.elapsed().as_millis(),
+            "vulns": vulns,
             "results": results,
         })
         .to_string(),
     )
+}
+
+async fn handle_cve(state: &State, uri: Uri) -> Response<Full<Bytes>> {
+    let Some(product) = query_param(uri.query().unwrap_or(""), "product") else {
+        return json_error("bad_product");
+    };
+    let p = product.trim().to_ascii_lowercase();
+    if p.is_empty()
+        || p.len() > 60
+        || !p.contains('/')
+        || !p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.'))
+    {
+        return json_error("bad_product");
+    }
+    {
+        let cache = state.cve_cache.lock().await;
+        if let Some((at, body)) = cache.get(&p) {
+            if at.elapsed() < Duration::from_secs(3600) {
+                return json_body(body.clone());
+            }
+        }
+    }
+    let path = format!("/api/search/{}", p);
+    let fut = proxy_upstream(state, "cve.circl.lu".to_string(), 443, path, Method::GET, None, Bytes::new(), Vec::new());
+    match tokio::time::timeout(Duration::from_secs(25), fut).await {
+        Ok(Ok((_st, _ct, bytes))) => {
+            let items = vuln::parse_circl(&bytes, 12);
+            let body = json!({
+                "product": p,
+                "source": "CIRCL/NVD",
+                "count": items.len(),
+                "items": items,
+            })
+            .to_string();
+            state.cve_cache.lock().await.insert(p, (Instant::now(), body.clone()));
+            json_body(body)
+        }
+        _ => json_error("network"),
+    }
 }
 
 async fn handle(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Bytes>> {
@@ -657,13 +962,49 @@ async fn handle(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Byte
         if parts.method != Method::POST {
             return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
         }
-        return handle_scan(body, &parts.headers).await;
+        return handle_scan(body, &parts.headers, &state).await;
     }
     if path == "/resolve" {
         if parts.method != Method::GET {
             return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
         }
         return handle_resolve(parts.uri).await;
+    }
+    if path == "/cve" {
+        if parts.method != Method::GET {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        return handle_cve(&state, parts.uri).await;
+    }
+    if path == "/outage" {
+        if parts.method != Method::GET {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        return outage::handle_outage(&state, parts.uri).await;
+    }
+    if path == "/ai" {
+        if parts.method != Method::POST {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        return ai::handle_ai(body, same_origin_only(&parts.headers), &state).await;
+    }
+    if path == "/ai/check" {
+        if parts.method != Method::GET {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        return ai::handle_ai_models(parts.uri, &state).await;
+    }
+    if path == "/wifi/status" {
+        if parts.method != Method::GET {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        return wifi::handle_status().await;
+    }
+    if path == "/wifi/crack" {
+        if parts.method != Method::POST {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        return wifi::handle_crack(body, same_origin_only(&parts.headers)).await;
     }
     serve_static(&parts.method, path, &parts.headers)
 }
@@ -686,14 +1027,29 @@ async fn main() {
         .with_no_client_auth();
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
 
+    #[allow(deprecated)]
+    let provider_probe = Arc::new(rustls::crypto::ring::default_provider());
+    let mut probe_cfg = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider_probe))
+        .with_safe_default_protocol_versions()
+        .expect("tls protocol versions")
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(NoVerify(provider_probe)))
+        .with_no_client_auth();
+    probe_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+
     let state = Arc::new(State {
         tls: TlsConnector::from(Arc::new(cfg)),
+        probe_tls: TlsConnector::from(Arc::new(probe_cfg)),
+        cve_cache: Mutex::new(HashMap::new()),
+        outage_cache: Mutex::new(HashMap::new()),
     });
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = TcpListener::bind(addr).await.expect("bind");
     println!("NetTools (Rust): http://localhost:{}", port);
-    println!("API-прокси: /proxy?url=... (check-host.net, speedtest-ru.ru)");
+    println!("API-прокси: /proxy?url=... (check-host.net, speedtest-ru.ru, detector404.ru, downdetector.com, 2ip.io, virustotal.com)");
+    println!("AI: POST /ai (OpenAI-совместимые API), GET /ai/check?base=...");
+    println!("Аудит: /scan (уязвимости портов), /cve, /outage (Detector404 и Downdetector), /resolve, /wifi/status, /wifi/crack");
     println!("Статика встроена в бинарник: {} файлов, gzip + ETag", ASSETS.len());
 
     loop {

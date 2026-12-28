@@ -14,6 +14,11 @@ const FILES: &[&str] = &[
     "cap.js",
     "capui.js",
     "net.js",
+    "wifi.js",
+    "wifiui.js",
+    "outage.js",
+    "api.js",
+    "wordlists/default.txt",
     "sw.js",
     "manifest.webmanifest",
     "icons/icon.svg",
@@ -35,6 +40,8 @@ fn mime(path: &str) -> &'static str {
         "image/svg+xml"
     } else if path.ends_with(".png") {
         "image/png"
+    } else if path.ends_with(".txt") {
+        "text/plain; charset=utf-8"
     } else {
         "application/octet-stream"
     }

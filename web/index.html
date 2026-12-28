@@ -250,6 +250,33 @@
           <a id="siteCheckHost" class="pill small" target="_blank" rel="noopener" href="#">Проверить на check-host.net</a>
         </div>
       </div>
+      <div class="card" id="outageCard">
+        <div class="card-title">Сбои сервиса: Detector404 и Downdetector</div>
+        <p class="muted small">Проверка массовых сбоев по данным Detector404 (детектор сбоев в России) и Downdetector (Ookla). Detector404 опрашивается с сервера ANWSC(A); Downdetector закрыт антибот-проверкой Cloudflare для серверных запросов — для него показывается ссылка на страницу сервиса.</p>
+        <div class="field">
+          <label for="outageHost">Домен сервиса</label>
+          <div class="input-row">
+            <input id="outageHost" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="google.com, telegram.org, sberbank.ru">
+            <button id="outageBtn" class="primary inline" type="button">ПРОВЕРИТЬ СБОИ</button>
+          </div>
+        </div>
+        <div id="outageQuick" class="pills small-pills">
+          <button class="pill" data-host="google.com" type="button">Google</button>
+          <button class="pill" data-host="youtube.com" type="button">YouTube</button>
+          <button class="pill" data-host="telegram.org" type="button">Telegram</button>
+          <button class="pill" data-host="discord.com" type="button">Discord</button>
+          <button class="pill" data-host="steamcommunity.com" type="button">Steam</button>
+          <button class="pill" data-host="whatsapp.com" type="button">WhatsApp</button>
+          <button class="pill" data-host="vk.com" type="button">VK</button>
+          <button class="pill" data-host="yandex.ru" type="button">Яндекс</button>
+          <button class="pill" data-host="chatgpt.com" type="button">ChatGPT</button>
+        </div>
+        <div class="status-line">
+          <div id="outageSpinner" class="spinner" hidden></div>
+          <div id="outageStatus" class="status">Выберите сервис или введите домен. При проверке сайта сбои запрашиваются автоматически.</div>
+        </div>
+        <div id="outageResult"></div>
+      </div>
       <div id="siteList"></div>
       <p class="note">Подробный отчёт: доступность из вашей сети и с нашего сервера, отклик, DNS через Google и Cloudflare, узлы сайта, IPv6, стабильность соединения, переадресации, сертификат HTTPS, протокол и сжатие, хостинг и CDN, NS/MX-записи и данные о домене.</p>
     </section>
@@ -313,6 +340,99 @@
       </div>
       <div id="frameCard" class="card" hidden></div>
       <p class="note">Кадр показывает слои: Frame, HTTP-запрос, HTTP-ответ, hex-дамп. Кнопка «Копировать как cURL» даёт готовую команду для терминала. Захват идёт непрерывно, пока включена запись; хранятся последние 400 кадров.</p>
+
+      <div class="card" id="wifiCard">
+        <div class="card-title">Аудит Wi-Fi: WPS PIN, PMKID, рукопожатие WPA2</div>
+        <div class="muted small">Разбор .pcap (802.11) и офлайн-подбор пароля прямо в браузере (WebCrypto), плюс aircrack-ng и wifit3 на сервере. Используйте только для собственных сетей и с разрешения владельца.</div>
+        <div id="wifiStatus" class="status">Проверка инструментов…</div>
+        <div class="wifi-sub">WPS PIN по BSSID</div>
+        <div class="wifi-wps-row">
+          <input id="wpsBssid" class="mono" type="text" placeholder="BSSID: 00:11:22:33:44:55" autocomplete="off" spellcheck="false">
+          <input id="wpsSsid" type="text" placeholder="SSID (необязательно)" autocomplete="off">
+          <button id="wpsBtn" class="pill primary-small" type="button">Рассчитать PIN</button>
+        </div>
+        <div id="wpsOut" class="wps-out"></div>
+        <div class="wifi-sub">Захват .pcap</div>
+        <label class="wifi-file field">
+          <span>Файл .pcap / .cap (beacon + handshake/PMKID)</span>
+          <input id="wifiFile" type="file" accept=".pcap,.cap,.dump,application/vnd.tcpdump.pcap,application/octet-stream">
+        </label>
+        <div id="wifiNets"></div>
+        <div id="wifiCrackBox" hidden>
+          <textarea id="wifiWords" class="mono" rows="2" placeholder="Свои пароли (по одному в строке)" spellcheck="false"></textarea>
+          <div class="pills small-pills wifi-opts">
+            <label class="check-inline"><input id="wifiVariants" type="checkbox" checked><span>Варианты из SSID/BSSID</span></label>
+            <label class="check-inline"><input id="wifiDigits" type="checkbox"><span>Цифры 0–9999</span></label>
+          </div>
+          <div class="btn-row">
+            <button id="wifiCrack" class="pill primary-small" type="button">Подобрать в браузере</button>
+            <button id="wifiServerCrack" class="pill small" type="button">Через aircrack-ng</button>
+            <button id="wifiHc" class="pill small" type="button">Скачать .hc22000</button>
+            <button id="wifiStop" class="pill small" type="button" hidden>Стоп</button>
+          </div>
+          <div id="wifiProgress" class="muted small"></div>
+          <div id="wifiResult"></div>
+        </div>
+      </div>
+
+      <div class="card" id="apiCard">
+        <div class="card-title">API-подключения: 2ip.io, VirusTotal и AI</div>
+        <p class="muted small">Ключи хранятся только на этом устройстве (localStorage) и отправляются через локальный сервер ANWSC(A) напрямую выбранному провайдеру. Для работы нужен запущенный сервер ANWSC(A).</p>
+
+        <div class="wifi-sub">2ip.io — мой IP и провайдер</div>
+        <div class="btn-row">
+          <button id="ip2Btn" class="pill primary-small" type="button">Проверить IP на 2ip.io</button>
+        </div>
+        <div id="ip2Out" class="api-out"></div>
+
+        <div class="wifi-sub">VirusTotal — репутация домена, IP или URL</div>
+        <div class="field">
+          <label for="vtKey">API-ключ VirusTotal</label>
+          <input id="vtKey" type="password" autocomplete="off" spellcheck="false" placeholder="x-apikey из личного кабинета virustotal.com">
+        </div>
+        <div class="field">
+          <label for="vtTarget">Домен, IP или URL</label>
+          <div class="input-row">
+            <input id="vtTarget" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com или 1.1.1.1">
+            <button id="vtBtn" class="primary inline" type="button">ПРОВЕРИТЬ</button>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="vtClear" class="pill small" type="button">Удалить ключ</button>
+        </div>
+        <div id="vtOut" class="api-out"></div>
+
+        <div class="wifi-sub">AI-анализ (OpenAI-совместимые API)</div>
+        <div class="field">
+          <label for="aiPreset">Провайдер</label>
+          <select id="aiPreset" class="api-select"></select>
+        </div>
+        <div class="field">
+          <label for="aiBase">Базовый URL API</label>
+          <input id="aiBase" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+        </div>
+        <div class="field">
+          <label for="aiModel">Модель</label>
+          <input id="aiModel" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="gpt-4o-mini">
+        </div>
+        <div class="field">
+          <label for="aiKey">API-ключ</label>
+          <input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
+        </div>
+        <div class="btn-row">
+          <button id="aiSave" class="pill small" type="button">Сохранить настройки AI</button>
+        </div>
+        <div class="field">
+          <label for="aiPrompt">Вопрос к AI (необязательно)</label>
+          <textarea id="aiPrompt" class="mono" rows="2" placeholder="Например: что исправить в первую очередь?" spellcheck="false"></textarea>
+        </div>
+        <div class="btn-row">
+          <button id="aiBtn" class="pill primary-small" type="button">СПРОСИТЬ AI</button>
+          <button id="aiScanBtn" class="pill small" type="button">AI-анализ последнего скана</button>
+        </div>
+        <div id="aiOut" class="api-out"></div>
+        <div class="muted small">Разрешённые хосты AI: OpenAI, DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Perplexity, Google Gemini (OpenAI-совместимый режим). Для других хостов запустите сервер с ANWSC_AI_ALLOW_ANY=1.</div>
+      </div>
     </section>
 
     <!-- ================= ИСТОРИЯ ================= -->
@@ -332,7 +452,7 @@
     </section>
   </main>
 
-  <footer class="foot">ANWSC(A) · скорость — speedtest-ru.ru · проверки — check-host.net</footer>
+  <footer class="foot">ANWSC(A) · скорость — speedtest-ru.ru · проверки — check-host.net · сбои — Detector404 и Downdetector</footer>
 </div>
 
 <div id="toast" class="toast" hidden></div>
@@ -357,6 +477,10 @@
 <script src="cap.js"></script>
 <script src="capui.js"></script>
 <script src="net.js"></script>
+<script src="wifi.js"></script>
+<script src="wifiui.js"></script>
+<script src="outage.js"></script>
+<script src="api.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

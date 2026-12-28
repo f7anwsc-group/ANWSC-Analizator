@@ -15,7 +15,9 @@
     ['GitHub', 'https://github.com/'],
     ['Википедия', 'https://ru.wikipedia.org/'],
     ['Discord', 'https://discord.com/'],
-    ['Cloudflare', 'https://www.cloudflare.com/']
+    ['Cloudflare', 'https://www.cloudflare.com/'],
+    ['Detector404', 'https://detector404.ru/'],
+    ['Downdetector', 'https://downdetector.com/']
   ];
 
   var SERVICES = [

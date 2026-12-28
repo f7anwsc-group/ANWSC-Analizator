@@ -27,7 +27,7 @@ expect_contains() { if printf '%s' "$2" | grep -q -- "$3"; then ok "$1"; else ba
 
 echo "== статика и ассеты"
 expect_eq "GET /health" "$(curl -s -m 3 "$BASE/health")" '{"ok":true}'
-for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js /net.js /sw.js /manifest.webmanifest /icons/icon.svg /icons/icon-192.png; do
+for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js /net.js /wifi.js /wifiui.js /outage.js /api.js /wordlists/default.txt /sw.js /manifest.webmanifest /icons/icon.svg /icons/icon-192.png; do
   code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$BASE$f")"
   expect_eq "GET $f" "$code" "200"
 done
@@ -46,6 +46,9 @@ if command -v node >/dev/null 2>&1; then
   [ "$JS_OK" = "1" ] && ok "node --check web/*.js"
   if [ -f scripts/test-cap.js ]; then
     if node scripts/test-cap.js >/dev/null 2>&1; then ok "pcap-экспорт (scripts/test-cap.js)"; else bad "pcap-экспорт (scripts/test-cap.js)"; fi
+  fi
+  if [ -f scripts/test-wifi.js ]; then
+    if node scripts/test-wifi.js >/dev/null 2>&1; then ok "разбор 802.11 и подбор WPA2 (scripts/test-wifi.js)"; else bad "разбор 802.11 и подбор WPA2 (scripts/test-wifi.js)"; fi
   fi
 else
   echo "  skip node не установлен"
@@ -72,6 +75,47 @@ expect_contains "скан: порты вне диапазона игнориру
 expect_eq "скан: GET -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/scan")" "405"
 expect_eq "скан: чужой Origin -> 403" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' -d '{"host":"127.0.0.1","ports":[80]}' "$BASE/scan")" "403"
 expect_eq "/proxy без url -> 200 json" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/proxy")" "200"
+D404="$(curl -s -m 20 "$BASE/proxy?url=https%3A%2F%2Fdetector404.ru%2Fgoogle" || true)"
+expect_contains "прокси к detector404.ru разрешён" "$D404" 'class="llm"'
+
+echo "== уязвимости"
+expect_contains "скан возвращает блок vulns" "$SCAN" '"vulns"'
+expect_contains "скан возвращает уровень риска" "$SCAN" '"level"'
+expect_contains "CVE-поиск (CIRCL/NVD)" "$(curl -s -m 30 "$BASE/cve?product=nginx%2Fnginx" || true)" '"source":"CIRCL/NVD"'
+expect_contains "CVE: плохой продукт" "$(curl -s -m 5 "$BASE/cve?product=bad")" '"error":"bad_product"'
+expect_eq "CVE: POST -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$BASE/cve?product=nginx/nginx")" "405"
+
+echo "== Wi-Fi аудит"
+expect_contains "статус инструментов" "$(curl -s -m 10 "$BASE/wifi/status")" '"ok":true'
+expect_contains "статус содержит список tools" "$(curl -s -m 10 "$BASE/wifi/status")" '"aircrack_ng"'
+expect_contains "wifit3 определяется (репозиторий/бинарь)" "$(curl -s -m 10 "$BASE/wifi/status")" '"wifit3'
+expect_contains "crack: битый pcap" "$(curl -s -m 10 -X POST -H 'Content-Type: application/json' -d '{"pcap":"AAAA"}' "$BASE/wifi/crack")" '"error":"bad_pcap"'
+expect_contains "crack: пустой запрос" "$(curl -s -m 10 -X POST -d '{}' "$BASE/wifi/crack")" '"error":"bad_pcap"'
+expect_contains "crack: неверный base64" "$(curl -s -m 10 -X POST -d '{"pcap":"!!!"}' "$BASE/wifi/crack")" '"error":"bad_pcap"'
+expect_eq "crack: GET -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/wifi/crack")" "405"
+expect_eq "crack: чужой Origin -> 403" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' -d '{}' "$BASE/wifi/crack")" "403"
+
+echo "== API: 2ip.io, VirusTotal, AI"
+expect_contains "прокси к api.2ip.io разрешён" "$(curl -s -m 20 "$BASE/proxy?url=https%3A%2F%2Fapi.2ip.io%2F" || true)" '"ip"'
+expect_contains "прокси к virustotal.com разрешён (нужен ключ)" "$(curl -s -m 20 "$BASE/proxy?url=https%3A%2F%2Fwww.virustotal.com%2Fapi%2Fv3%2Fdomains%2Fgoogle.com" || true)" 'AuthenticationRequiredError'
+expect_eq "/ai: GET -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/ai")" "405"
+expect_eq "/ai: чужой Origin -> 403" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' -d '{}' "$BASE/ai")" "403"
+expect_contains "/ai: чужой хост запрещён" "$(curl -s -m 5 -X POST -d '{"base":"https://evil.example/v1","model":"m","apiKey":"k","messages":[{"role":"user","content":"hi"}]}' "$BASE/ai")" '"error":"host_not_allowed"'
+expect_contains "/ai: без ключа" "$(curl -s -m 5 -X POST -d '{"base":"https://api.openai.com/v1","model":"gpt-4o-mini","apiKey":"","messages":[{"role":"user","content":"hi"}]}' "$BASE/ai")" '"error":"no_key"'
+expect_contains "/ai: пустые сообщения" "$(curl -s -m 5 -X POST -d '{"base":"https://api.openai.com/v1","model":"gpt-4o-mini","apiKey":"sk-test","messages":[]}' "$BASE/ai")" '"error":"bad_messages"'
+expect_contains "/ai: проверка хоста разрешена" "$(curl -s -m 5 "$BASE/ai/check?base=https%3A%2F%2Fapi.openai.com%2Fv1")" '"allowed":true'
+expect_contains "/ai: проверка чужого хоста" "$(curl -s -m 5 "$BASE/ai/check?base=https%3A%2F%2Fevil.example%2Fv1")" '"error":"host_not_allowed"'
+expect_contains "/ai: неверный base" "$(curl -s -m 5 -X POST -d '{"base":"http://api.openai.com/v1","model":"m","apiKey":"k","messages":[{"role":"user","content":"hi"}]}' "$BASE/ai")" '"error":"bad_base"'
+expect_contains "/ai: слишком длинный запрос" "$(curl -s -m 5 -X POST -d "{\"base\":\"https://api.openai.com/v1\",\"model\":\"m\",\"apiKey\":\"k\",\"messages\":[{\"role\":\"user\",\"content\":\"$(printf 'a%.0s' $(seq 1 61000))\"}]}" "$BASE/ai")" '"error":"too_long"'
+
+echo "== сбои (Detector404 и Downdetector)"
+OUT="$(curl -s -m 45 "$BASE/outage?host=google.com" || true)"
+expect_contains "сбои: есть блок detector404" "$OUT" '"detector404"'
+expect_contains "сбои: есть блок downdetector" "$OUT" '"downdetector"'
+expect_contains "сбои: Detector404 распознал сервис" "$OUT" '"engine":"Detector404"'
+expect_contains "сбои: некорректный хост" "$(curl -s -m 5 "$BASE/outage?host=bad%20host!")" '"error":"bad_host"'
+expect_contains "сбои: IP не поддерживается как имя сервиса" "$(curl -s -m 30 "$BASE/outage?host=1.1.1.1" || true)" 'ip_not_supported'
+expect_eq "сбои: POST -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$BASE/outage?host=google.com")" "405"
 
 echo
 echo "Итого: $PASS пройдено, $FAIL провалено"
