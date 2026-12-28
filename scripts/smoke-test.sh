@@ -27,7 +27,7 @@ expect_contains() { if printf '%s' "$2" | grep -q -- "$3"; then ok "$1"; else ba
 
 echo "== статика и ассеты"
 expect_eq "GET /health" "$(curl -s -m 3 "$BASE/health")" '{"ok":true}'
-for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js /net.js /wifi.js /wifiui.js /outage.js /api.js /wordlists/default.txt /sw.js /manifest.webmanifest /icons/icon.svg /icons/icon-192.png; do
+for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js /net.js /wifi.js /wifiui.js /outage.js /api.js /server.js /wordlists/default.txt /sw.js /manifest.webmanifest /icons/icon.svg /icons/icon-192.png; do
   code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$BASE$f")"
   expect_eq "GET $f" "$code" "200"
 done
@@ -49,6 +49,9 @@ if command -v node >/dev/null 2>&1; then
   fi
   if [ -f scripts/test-wifi.js ]; then
     if node scripts/test-wifi.js >/dev/null 2>&1; then ok "разбор 802.11 и подбор WPA2 (scripts/test-wifi.js)"; else bad "разбор 802.11 и подбор WPA2 (scripts/test-wifi.js)"; fi
+  fi
+  if [ -f scripts/test-ui.js ]; then
+    if node scripts/test-ui.js >/dev/null 2>&1; then ok "интерфейс: скан, уязвимости, сбои, 2ip.io, VirusTotal, AI, Wi-Fi, адрес сервера (scripts/test-ui.js)"; else bad "интерфейс (scripts/test-ui.js)"; fi
   fi
 else
   echo "  skip node не установлен"
@@ -94,6 +97,16 @@ expect_contains "crack: пустой запрос" "$(curl -s -m 10 -X POST -d '
 expect_contains "crack: неверный base64" "$(curl -s -m 10 -X POST -d '{"pcap":"!!!"}' "$BASE/wifi/crack")" '"error":"bad_pcap"'
 expect_eq "crack: GET -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/wifi/crack")" "405"
 expect_eq "crack: чужой Origin -> 403" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' -d '{}' "$BASE/wifi/crack")" "403"
+
+echo "== CORS и адрес сервера (Android/сеть)"
+PRE="$(curl -s -m 5 -D - -o /dev/null -X OPTIONS -H 'Origin: null' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type,x-apikey' "$BASE/ai")"
+expect_contains "preflight file:// (Origin: null) -> 204" "$PRE" "204"
+expect_contains "preflight разрешает x-apikey" "$PRE" "x-apikey"
+expect_contains "preflight ACAO: null" "$PRE" "access-control-allow-origin: null"
+expect_eq "preflight чужого Origin -> 403" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X OPTIONS -H 'Origin: https://evil.example' "$BASE/scan")" "403"
+expect_eq "preflight локальной сети (Host=Origin) -> 204" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X OPTIONS -H "Origin: http://192.168.1.5:$TEST_PORT" -H "Host: 192.168.1.5:$TEST_PORT" "$BASE/scan")" "204"
+expect_contains "POST /ai с Origin локальной сети не 403" "$(curl -s -m 5 -X POST -H "Origin: http://192.168.1.5:$TEST_PORT" -H "Host: 192.168.1.5:$TEST_PORT" -d '{}' "$BASE/ai")" '"error":"bad_base"'
+expect_eq "POST /ai с Origin localhost.evil -> 403" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: http://localhost.evil.example' -d '{}' "$BASE/ai")" "403"
 
 echo "== API: 2ip.io, VirusTotal, AI"
 expect_contains "прокси к api.2ip.io разрешён" "$(curl -s -m 20 "$BASE/proxy?url=https%3A%2F%2Fapi.2ip.io%2F" || true)" '"ip"'

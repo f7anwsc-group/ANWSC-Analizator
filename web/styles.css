@@ -619,7 +619,8 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
 .scan-more { padding: 4px 12px 8px; }
 #scanSummary { margin-top: 12px; }
 .cap-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 8px; }
-.cap-stats, .check-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 10px 0; }
+.cap-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 10px 0; }
+.check-stats.mini { margin: 10px 0 6px; }
 .cap-graph-wrap { margin: 8px 0 12px; }
 .cap-graph-wrap canvas { display: block; width: 100%; }
 .cap-filter-field { margin: 8px 0 6px; }

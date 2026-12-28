@@ -73,7 +73,7 @@
   function b64url(s) {
     return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
-  function vtRender(target, d) {
+  function vtRender(target, d, raw, kind) {
     var a = d && d.data && d.data.attributes || {};
     var s = a.last_analysis_stats || {};
     var stats = [
@@ -84,7 +84,12 @@
       ['timeout', 'таймаут', 'info']
     ].filter(function (x) { return s[x[0]] != null; });
     var cats = a.categories ? Object.keys(a.categories).map(function (k) { return a.categories[k]; }) : [];
-    var link = d && d.data && d.data.id ? (isIp(target) ? 'https://www.virustotal.com/gui/ip-address/' : 'https://www.virustotal.com/gui/domain/') + encodeURIComponent(target) : 'https://www.virustotal.com/';
+    var link = 'https://www.virustotal.com/';
+    if (d && d.data && d.data.id) {
+      if (kind === 'url') link = 'https://www.virustotal.com/gui/url/' + encodeURIComponent(d.data.id);
+      else if (kind === 'ip') link = 'https://www.virustotal.com/gui/ip-address/' + encodeURIComponent(target);
+      else link = 'https://www.virustotal.com/gui/domain/' + encodeURIComponent(target);
+    }
     var html = '<div class="vt-head"><b>' + esc(target) + '</b> <span class="chip ' + (s.malicious ? 'bad' : s.suspicious ? 'warn' : 'ok') + '">' +
       (s.malicious ? 'вредоносный' : s.suspicious ? 'подозрительный' : s.harmless || s.undetected ? 'чисто' : 'нет данных') + '</span></div>' +
       '<div class="check-stats mini vt-stats">' + stats.map(function (x) {
@@ -112,10 +117,10 @@
     var raw = (tEl && tEl.value || '').trim();
     var host = cleanHost(raw);
     if (!host) { out.innerHTML = '<div class="muted small">Укажите домен, IP или URL.</div>'; return; }
-    var path;
-    if (isIp(host)) path = 'ip_addresses/' + encodeURIComponent(host);
-    else if (raw.indexOf('://') >= 0) path = 'urls/' + b64url(raw);
-    else path = 'domains/' + encodeURIComponent(host);
+    var path, kind;
+    if (raw.indexOf('://') >= 0) { kind = 'url'; path = 'urls/' + b64url(raw); }
+    else if (isIp(host)) { kind = 'ip'; path = 'ip_addresses/' + encodeURIComponent(host); }
+    else { kind = 'domain'; path = 'domains/' + encodeURIComponent(host); }
     btn.disabled = true;
     out.innerHTML = '<div class="muted small">Запрос к VirusTotal API v3…</div>';
     getJson('/proxy?url=' + encodeURIComponent('https://www.virustotal.com/api/v3/' + path), { headers: { 'x-apikey': key }, cache: 'no-store' }).then(function (res) {
@@ -128,7 +133,7 @@
         out.innerHTML = '<div class="muted small">VirusTotal: ' + esc(msg) + '</div>';
         return;
       }
-      out.innerHTML = vtRender(host, d);
+      out.innerHTML = vtRender(host, d, raw, kind);
     }).catch(function (e) {
       out.innerHTML = '<div class="muted small">Нет связи с сервером ANWSC(A): ' + esc(e && e.message ? e.message : 'сеть') + '</div>';
     }).then(function () { btn.disabled = false; });

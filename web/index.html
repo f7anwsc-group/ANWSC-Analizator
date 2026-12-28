@@ -283,6 +283,21 @@
 
     <!-- ================= СЕТЬ ================= -->
     <section id="tab-net" class="panel" hidden>
+      <div class="card" id="serverCard">
+        <div class="card-title">Сервер ANWSC(A)</div>
+        <p class="muted small">Все серверные проверки («Сеть», сбои, CVE, 2ip.io, VirusTotal, AI) идут через сервер ANWSC(A). В браузере используется адрес открытой страницы; в Android-приложении укажите адрес запущенного сервера в вашей сети.</p>
+        <div class="field">
+          <label for="srvBase">Адрес сервера</label>
+          <div class="input-row">
+            <input id="srvBase" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://192.168.1.5:8080">
+            <button id="srvSave" class="primary inline" type="button">СОХРАНИТЬ</button>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="srvPing" class="pill small" type="button">Проверить связь с сервером</button>
+        </div>
+        <div id="srvOut" class="muted small"></div>
+      </div>
       <div class="card">
         <div class="card-title">Сканирование портов (nmap-стиль)</div>
         <p class="muted small">TCP connect-скан с сервера ANWSC(A): открытые, закрытые и отфильтрованные порты, задержка, определение служб по номеру порта и баннерам (HTTP, SSH, SMTP, FTP и др.).</p>
@@ -452,7 +467,7 @@
     </section>
   </main>
 
-  <footer class="foot">ANWSC(A) · скорость — speedtest-ru.ru · проверки — check-host.net · сбои — Detector404 и Downdetector</footer>
+  <footer class="foot">ANWSC(A) · скорость — speedtest-ru.ru · проверки — check-host.net · сбои — Detector404 и Downdetector · API — 2ip.io, VirusTotal и AI</footer>
 </div>
 
 <div id="toast" class="toast" hidden></div>
@@ -472,6 +487,7 @@
   </div>
 </div>
 
+<script src="server.js"></script>
 <script src="sound.js"></script>
 <script src="diag.js"></script>
 <script src="cap.js"></script>

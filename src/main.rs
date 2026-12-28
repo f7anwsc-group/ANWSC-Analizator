@@ -793,17 +793,52 @@ async fn resolve_host(host: &str) -> Vec<IpAddr> {
     v4
 }
 
+fn origin_authority_allowed(headers: &HeaderMap) -> Option<String> {
+    let o = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())?.trim().to_string();
+    if o == "null" {
+        return Some(o);
+    }
+    let ou = Url::parse(&o).ok()?;
+    if matches!(ou.host_str(), Some("localhost") | Some("127.0.0.1")) {
+        return Some(o);
+    }
+    // Same-origin requests from a LAN address (http://192.168.x.x:PORT) must also work:
+    // compare the Origin authority with the Host header of this request.
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok())?.trim();
+    if host.is_empty() {
+        return None;
+    }
+    let hu = Url::parse(&format!("{}://{}", ou.scheme(), host)).ok()?;
+    if ou.host_str() == hu.host_str() && ou.port_or_known_default() == hu.port_or_known_default() {
+        return Some(o);
+    }
+    None
+}
+
 fn same_origin_only(headers: &HeaderMap) -> bool {
     match headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
         None => true,
-        Some(o) => {
-            o == "null"
-                || o.starts_with("http://localhost")
-                || o.starts_with("http://127.0.0.1")
-                || o.starts_with("https://localhost")
-                || o.starts_with("https://127.0.0.1")
-        }
+        Some(_) => origin_authority_allowed(headers).is_some(),
     }
+}
+
+fn cors_preflight(headers: &HeaderMap) -> Response<Full<Bytes>> {
+    let Some(origin) = origin_authority_allowed(headers) else {
+        return Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Full::new(Bytes::from_static(b"forbidden")))
+            .expect("response");
+    };
+    Response::builder()
+        .status(StatusCode::NO_CONTENT)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin)
+        .header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS")
+        .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "content-type, x-apikey")
+        .header(header::ACCESS_CONTROL_MAX_AGE, "600")
+        .header("vary", "Origin")
+        .body(Full::new(Bytes::new()))
+        .expect("response")
 }
 
 async fn handle_resolve(uri: Uri) -> Response<Full<Bytes>> {
@@ -952,6 +987,9 @@ async fn handle_cve(state: &State, uri: Uri) -> Response<Full<Bytes>> {
 async fn handle(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Bytes>> {
     let (parts, body) = req.into_parts();
     let path = parts.uri.path();
+    if parts.method == Method::OPTIONS {
+        return cors_preflight(&parts.headers);
+    }
     if path == "/proxy" {
         return handle_proxy(parts.method, parts.uri, parts.headers, body, &state).await;
     }
@@ -1072,5 +1110,39 @@ async fn main() {
                 });
             }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hm(origin: Option<&str>, host: Option<&str>) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        if let Some(o) = origin { h.insert(header::ORIGIN, o.parse().unwrap()); }
+        if let Some(ho) = host { h.insert(header::HOST, ho.parse().unwrap()); }
+        h
+    }
+
+    #[test]
+    fn same_origin_checks() {
+        assert!(same_origin_only(&hm(None, Some("127.0.0.1:8092"))));
+        assert!(same_origin_only(&hm(Some("null"), Some("127.0.0.1:8092"))));
+        assert!(same_origin_only(&hm(Some("http://localhost:8092"), Some("localhost:8092"))));
+        assert!(same_origin_only(&hm(Some("http://192.168.1.5:8092"), Some("192.168.1.5:8092"))));
+        assert!(!same_origin_only(&hm(Some("http://evil.example"), Some("192.168.1.5:8092"))));
+        assert!(!same_origin_only(&hm(Some("http://localhost.evil.example"), Some("127.0.0.1:8092"))));
+        assert!(!same_origin_only(&hm(Some("http://127.0.0.1.evil.example"), None)));
+        assert!(!same_origin_only(&hm(Some("http://192.168.1.5:9999"), Some("192.168.1.5:8092"))));
+    }
+
+    #[test]
+    fn preflight_headers() {
+        let r = cors_preflight(&hm(Some("null"), Some("127.0.0.1:8092")));
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        assert_eq!(r.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "null");
+        let bad = cors_preflight(&hm(Some("https://evil.example"), Some("127.0.0.1:8092")));
+        assert_eq!(bad.status(), StatusCode::FORBIDDEN);
     }
 }

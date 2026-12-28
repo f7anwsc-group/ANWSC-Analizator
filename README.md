@@ -33,9 +33,10 @@ cargo build --release
 `PORT` можно переопределить: `PORT=3000 ./dist/nettools-server`. Нужен только Rust (для сборки); в рантайме — ни Node.js, ни файлов, ни внешних зависимостей (для Wi-Fi-подбора через aircrack-ng бинарь `aircrack-ng` должен быть установлен в системе; без него работает браузерный подбор).
 
 Что делает сервер:
-- отдаёт `web/` из **встроенных в бинарник** ресурсов (`include_bytes!`): 19 файлов, ничего не читается с диска;
+- отдаёт `web/` из **встроенных в бинарник** ресурсов (`include_bytes!`): 20 файлов, ничего не читается с диска;
 - **gzip**-сжатие всех ассетов на этапе сборки и отдача с `Content-Encoding: gzip` по `Accept-Encoding`;
 - **ETag** (FNV-1a) и ответ `304 Not Modified` по `If-None-Match`;
+- **CORS и preflight**: `OPTIONS` для `/scan`, `/ai`, `/wifi/*` и др. с `204` и заголовками `Access-Control-Allow-Origin/Methods/Headers`; принимаются `Origin: null` (Android WebView `file://`), `localhost`/`127.0.0.1`, а также запросы с того же хоста и порта, что и `Host` (доступ по LAN-адресу, например `http://192.168.1.5:8080`). Подделки вроде `http://localhost.evil.example` отклоняются с `403`;
 - **CORS-прокси** `/proxy?url=...` (GET и POST) к `check-host.net`, `speedtest-ru.ru`, `detector404.ru`, `downdetector.com`, `2ip.io`, `virustotal.com` и их поддоменам; для VirusTotal пробрасывается заголовок `x-apikey` — нужен браузеру для методов без CORS-заголовков (проверка сайта, оценка провайдера, отчёты); только HTTPS;
 - **сканер портов** `POST /scan` с JSON `{"host":"example.com","ports":[80,443,8080]}`: нормализация хоста (URL, порт, `[IPv6]`, IDN), DNS-резолв (IPv4 в приоритете), TCP connect-скан до 1500 портов (параллелизм 128, таймаут 1,2 с на порт, общий 40 с), служба по номеру порта, HTTP-проба для веб-портов (`web`: статус, Server, X-Powered-By, HSTS/CSP/XFO/nosniff, Location), TLS-проба для TLS-портов (`tls`: протокол, сертификат, срок, self-signed), пассивный баннер для остальных, активные пробы Redis/Memcached/Docker/Elasticsearch, а также блок **`vulns`** — результат анализа уязвимостей (`level`, `score`, `total`, `counts`, `findings:[{id, port, severity, title, detail, fix, cves, cveQuery}]`); запросы только с того же origin;
 - **DNS** `GET /resolve?host=...` → `{host, ips, dns_ms}`;
@@ -48,17 +49,18 @@ cargo build --release
 
 Про захват трафика: веб-страница не имеет доступа к сырым сокетам (в PRoot/Android `CAP_NET_RAW` недоступен), поэтому «встроенный Wireshark» анализирует прикладной уровень — HTTP-запросы и ответы самого приложения (включая трафик speedtest и проверок через прокси/мост) — и экспортирует их в настоящий `.pcap` с синтетическими TCP/IP-пакетами (клиент `10.0.0.2`, порты 40000+, TLS-трафик помечается как HTTPS без расшифровки). Файл открывается в Wireshark/tshark и проходит фильтры `http`, `tcp.port`, `ip.addr`.
 
-Оптимизации на клиенте: точечное обновление карточек диагностики и проверки сайта (перерисовывается только изменившийся элемент), ленивый рендер вкладок «Сеть»/«История», ограничение захвата 400 кадрами и 4 КБ на тело, Service Worker кэширует оболочку на случай офлайна (кэш `nettools-v8`; не кэширует `/proxy`, `/scan`, `/resolve`, `/cve`, `/outage`, `/wifi/`, `/ai`).
+Оптимизации на клиенте: точечное обновление карточек диагностики и проверки сайта (перерисовывается только изменившийся элемент), ленивый рендер вкладок «Сеть»/«История», ограничение захвата 400 кадрами и 4 КБ на тело, Service Worker кэширует оболочку на случай офлайна (кэш `nettools-v9`; не кэширует `/proxy`, `/scan`, `/resolve`, `/cve`, `/outage`, `/wifi/`, `/ai`).
 
 Сборка — статический ELF (musl) для aarch64: `dist/nettools-server`.
 
 ### Тесты
 
 ```bash
-cargo test                  # модульные тесты Rust: разбор Detector404/Downdetector, CVE, версии, vuln-правила, base64
-./scripts/smoke-test.sh     # поднимает сервер на 18080 и проверяет статику, gzip/ETag/304, /proxy, /scan+vulns, /cve, /outage, /wifi/*, /ai, 2ip.io и VirusTotal, ошибки, JS-синтаксис, pcap и Wi-Fi тесты (73 проверки)
+cargo test                  # модульные тесты Rust: CORS/Origin, Detector404/Downdetector, CVE, версии, vuln-правила, base64, allowlist AI
+./scripts/smoke-test.sh     # поднимает сервер на 18080 и проверяет статику (20 ассетов), gzip/ETag/304, /proxy, /scan+vulns, /cve, /outage, /wifi/*, CORS/preflight, /ai, 2ip.io и VirusTotal, ошибки, JS-синтаксис, pcap, Wi-Fi и UI-тесты (82 проверки)
 node scripts/test-cap.js    # сборка .pcap: magic, DLT_RAW, IPv4/TCP-суммы, число запросов/ответов
 node scripts/test-wifi.js   # разбор 802.11 pcap, PMKID и рукопожатие, подбор WPA2 (WebCrypto), WPS PIN, hc22000
+node scripts/test-ui.js     # интерфейс без браузера: загрузка всех модулей, скан, уязвимости, сбои, 2ip.io, VirusTotal, AI, Wi-Fi, адрес сервера (22 проверки)
 ```
 
 ### wifit3 и aircrack-ng
@@ -86,6 +88,8 @@ ANDROID_HOME=/opt/android-sdk gradle assembleDebug --offline
 
 В Android запросы к check-host.net идут через JS-мост `NetKit.request` (нативный HTTP), карточки и протоколы сохраняются в «Загрузки» через `NetKit.saveFile`, а API speedtest-ru.ru вызываются напрямую без прокси. Внешние ссылки открываются в браузере.
 
+Серверные функции («Сеть»: скан портов, уязвимости, Wi-Fi-аудит, сбои Detector404/Downdetector, CVE, 2ip.io, VirusTotal, AI) требуют запущенного сервера ANWSC(A). Так как WebView открывает локальные ассеты с `file://`, в карточке **«Сеть» → «Сервер ANWSC(A)»** укажите адрес сервера в вашей сети (например, `http://192.168.1.5:8080`, или `http://127.0.0.1:8080`, если сервер запущен на том же устройстве) и нажмите «Проверить связь». Адрес хранится в localStorage; все относительные запросы (`/scan`, `/outage`, `/cve`, `/wifi/*`, `/ai`, `/proxy`) автоматически перенаправляются на него (`web/server.js`). В манифесте разрешён cleartext HTTP для локальной сети (`usesCleartextTraffic="true"`). В обычном браузере по адресу сервера настройка не нужна — используется текущий origin.
+
 Установка: `adb install -r dist/NetTools-debug.apk` или скопировать APK на устройство.
 
 ## Структура
@@ -94,9 +98,9 @@ ANDROID_HOME=/opt/android-sdk gradle assembleDebug --offline
 NetTools/
   Cargo.toml             Rust-сервер (tokio, hyper, rustls, url, serde_json, x509-parser; flate2 для сборки)
   Cargo.lock
-  build.rs               встраивание web/ в бинарник: gzip-9, ETag, MIME (17 файлов)
+  build.rs               встраивание web/ в бинарник: gzip-9, ETag, MIME (20 файлов)
   src/
-    main.rs              HTTP-сервер: статика, /proxy, /scan, /resolve, /cve, /outage, /wifi/*, /health
+    main.rs              HTTP-сервер: статика, /proxy, /scan, /resolve, /cve, /outage, /wifi/*, /health, CORS/preflight
     vuln.rs              анализ уязвимостей портов/баннеров/TLS/HTTP-заголовков и парсер CIRCL
     wifi.rs              статус инструментов и серверный подбор через aircrack-ng
     outage.rs            Detector404 и Downdetector: парсинг страниц, кэш
@@ -105,6 +109,7 @@ NetTools/
     smoke-test.sh        автоматические проверки сервера (curl) на тестовом порту
     test-cap.js          проверка pcap-экспорта (Node, без браузера)
     test-wifi.js         тест разбора 802.11 pcap и подбора WPA2 (Node + WebCrypto)
+    test-ui.js           smoke-тест интерфейса в лёгком DOM-моке (Node, без браузера)
     install-wifit3.sh    установка wifit3 (клон в wifi/ + venv)
   web/
     index.html           разметка: Скорость / Хост / Диагностика / Сайт / Сеть / История + протокол
@@ -118,6 +123,7 @@ NetTools/
     wifiui.js            интерфейс Wi-Fi-аудита (статус, PIN, .pcap, подбор, aircrack-ng)
     outage.js            проверка сбоев Detector404 и Downdetector
     api.js               API-подключения: 2ip.io, VirusTotal (x-apikey), AI-анализ и настройки ключей
+    server.js            адрес сервера ANWSC(A) для APK/локальной сети и перенаправление fetch
     app.js               логика: тест скорости, карточка/протокол, рейтинг, check-host, узлы, отчёты, история
     sw.js                service worker (network-first, кэш на случай офлайна)
     wordlists/default.txt словарь паролей по умолчанию (встроен в бинарник)

@@ -18,6 +18,7 @@ const FILES: &[&str] = &[
     "wifiui.js",
     "outage.js",
     "api.js",
+    "server.js",
     "wordlists/default.txt",
     "sw.js",
     "manifest.webmanifest",
