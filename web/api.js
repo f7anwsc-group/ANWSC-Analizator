@@ -15,14 +15,31 @@
   function load(key, def) {
     try { var v = localStorage.getItem(key); return v == null ? (def || '') : v; } catch (e) { return def || ''; }
   }
-  function getJson(url, opts) {
-    return fetch(url, opts || {}).then(function (r) {
+  function getJson(url, opts, timeoutMs) {
+    opts = opts || {};
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = 0;
+    if (ctrl && timeoutMs) {
+      opts = Object.assign({}, opts, { signal: ctrl.signal });
+      timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, timeoutMs);
+    }
+    function done() { if (timer) { clearTimeout(timer); timer = 0; } }
+    return fetch(url, opts).then(function (r) {
       return r.text().then(function (t) {
+        done();
         var d = null;
         try { d = t ? JSON.parse(t) : {}; } catch (e) { d = { raw: t.slice(0, 500) }; }
         return { ok: r.ok, status: r.status, d: d || {} };
       });
+    }).catch(function (e) {
+      done();
+      if (e && e.name === 'AbortError') { var te = new Error('timeout'); te.code = 'timeout'; throw te; }
+      throw e;
     });
+  }
+  function reqError(e) {
+    if (e && (e.code === 'timeout' || e.message === 'timeout')) return 'превышен таймаут запроса — сервер или провайдер не ответил вовремя';
+    return 'Нет связи с сервером ANWSC(A): ' + (e && e.message ? e.message : 'сеть');
   }
   function errMsg(res, fallback) {
     var d = res && res.d || {};
@@ -39,7 +56,7 @@
     if (!btn || !out) return;
     btn.disabled = true;
     out.innerHTML = '<div class="muted small">Запрос к api.2ip.io…</div>';
-    getJson('/proxy?url=' + encodeURIComponent('https://api.2ip.io/'), { cache: 'no-store' }).then(function (res) {
+    getJson('/proxy?url=' + encodeURIComponent('https://api.2ip.io/'), { cache: 'no-store' }, 20000).then(function (res) {
       var d = res.d || {};
       if (!res.ok || d.error || !d.ip) {
         out.innerHTML = '<div class="muted small">Не удалось получить данные 2ip.io: ' + esc(errMsg(res, 'сеть')) + '</div>';
@@ -58,7 +75,7 @@
       }).join('') + '</div>' +
         '<div class="outage-links"><a class="pill small" target="_blank" rel="noopener" href="https://2ip.io/">Открыть 2ip.io</a></div>';
     }).catch(function (e) {
-      out.innerHTML = '<div class="muted small">Нет связи с сервером ANWSC(A): ' + esc(e && e.message ? e.message : 'сеть') + '</div>';
+      out.innerHTML = '<div class="muted small">' + esc(reqError(e)) + '</div>';
     }).then(function () { btn.disabled = false; });
   }
 
@@ -160,6 +177,18 @@
     html += '<div class="outage-links"><a class="pill small" target="_blank" rel="noopener" href="' + esc(link) + '">Открыть отчёт VirusTotal</a></div>';
     return html;
   }
+  var vtCache = {};
+  var VT_CACHE_MS = 5 * 60 * 1000;
+  function vtCacheGet(key) {
+    var hit = vtCache[key];
+    if (hit && Date.now() - hit.t < VT_CACHE_MS) return hit.d;
+    if (hit) delete vtCache[key];
+    return null;
+  }
+  function vtCachePut(key, d) {
+    if (Object.keys(vtCache).length >= 20) vtCache = {};
+    vtCache[key] = { t: Date.now(), d: d };
+  }
   function vtCheck() {
     var out = $('#vtOut'), btn = $('#vtBtn'), keyEl = $('#vtKey'), tEl = $('#vtTarget'), kindEl = $('#vtKind');
     if (!out || !btn) return;
@@ -175,9 +204,16 @@
       out.innerHTML = '<div class="muted small">VirusTotal: ' + esc(e.message) + '</div>';
       return;
     }
+    var cacheKey = res.kind + ':' + res.target;
+    var cached = vtCacheGet(cacheKey);
+    if (cached) {
+      out.innerHTML = vtRender(res, cached) + '<div class="muted small vt-meta">Из кэша (запрос к VirusTotal не отправлялся, кэш 5 минут).</div>';
+      if (!remember && keyEl) keyEl.value = '';
+      return;
+    }
     btn.disabled = true;
     out.innerHTML = '<div class="muted small">Запрос к VirusTotal API v3 (' + esc(res.kind === 'ip_addresses' ? 'IP' : res.kind) + ')…</div>';
-    getJson('/proxy?url=' + encodeURIComponent('https://www.virustotal.com/api/v3/' + res.path), { headers: { 'x-apikey': key }, cache: 'no-store' }).then(function (r) {
+    getJson('/proxy?url=' + encodeURIComponent('https://www.virustotal.com/api/v3/' + res.path), { headers: { 'x-apikey': key }, cache: 'no-store' }, 45000).then(function (r) {
       var d = r.d || {};
       if (!r.ok || d.error) {
         var msg = errMsg(r, 'HTTP ' + r.status);
@@ -187,9 +223,10 @@
         out.innerHTML = '<div class="muted small">VirusTotal: ' + esc(msg) + '</div>';
         return;
       }
+      vtCachePut(cacheKey, d);
       out.innerHTML = vtRender(res, d);
     }).catch(function (e) {
-      out.innerHTML = '<div class="muted small">Нет связи с сервером ANWSC(A): ' + esc(e && e.message ? e.message : 'сеть') + '</div>';
+      out.innerHTML = '<div class="muted small">' + esc(reqError(e)) + '</div>';
     }).then(function () {
       btn.disabled = false;
       if (!remember && keyEl) keyEl.value = '';
@@ -197,6 +234,7 @@
   }
 
   // ---------------- AI (OpenAI-совместимые API) ----------------
+  var lastAiAnswer = '';
   var PRESETS = {
     openai: { name: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
     deepseek: { name: 'DeepSeek', base: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
@@ -292,7 +330,7 @@
     getJson('/ai', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
       body: JSON.stringify({ base: cfg.base, model: cfg.model, apiKey: cfg.apiKey, messages: msgs })
-    }).then(function (res) {
+    }, 115000).then(function (res) {
       var d = res.d || {};
       if (!res.ok || d.error) {
         var msg = d.message || d.error || ('HTTP ' + res.status);
@@ -308,10 +346,12 @@
         if (Array.isArray(content)) content = content.map(function (p) { return p.text || ''; }).join('');
       } catch (e) {}
       if (!content) content = JSON.stringify(d).slice(0, 2000);
+      lastAiAnswer = content;
       out.innerHTML = '<div class="ai-answer">' + esc(content) + '</div>' +
+        '<div class="btn-row"><button class="pill small" type="button" data-copy-ai="1">Копировать ответ</button></div>' +
         '<div class="muted small ai-meta">Модель: ' + esc(d.model || cfg.model) + (d.usage ? ' · токены: ' + (d.usage.total_tokens || '—') : '') + '</div>';
     }).catch(function (e) {
-      out.innerHTML = '<div class="muted small">Нет связи с сервером ANWSC(A): ' + esc(e && e.message ? e.message : 'сеть') + '</div>';
+      out.innerHTML = '<div class="muted small">' + esc(reqError(e)) + '</div>';
     }).then(function () {
       if (btn) btn.disabled = false;
       if (sbtn) sbtn.disabled = false;
@@ -355,6 +395,15 @@
     if ($('#aiSave')) $('#aiSave').addEventListener('click', saveAi);
     if ($('#aiBtn')) $('#aiBtn').addEventListener('click', function () { askAi(false); });
     if ($('#aiScanBtn')) $('#aiScanBtn').addEventListener('click', function () { askAi(true, ''); });
+    var aiOut = $('#aiOut');
+    if (aiOut) aiOut.addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-copy-ai]') : null;
+      if (!b) return;
+      if (!lastAiAnswer) { toast('Нет ответа для копирования'); return; }
+      var h = window.NetToolsCap && window.NetToolsCap.h;
+      if (h && h.copyText) h.copyText(lastAiAnswer).then(function (ok) { toast(ok ? 'Ответ AI скопирован' : 'Не удалось скопировать'); });
+      else if (navigator.clipboard) navigator.clipboard.writeText(lastAiAnswer).then(function () { toast('Ответ AI скопирован'); }, function () { toast('Не удалось скопировать'); });
+    });
   }
   init();
   window.NetToolsApi = {

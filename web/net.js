@@ -145,25 +145,60 @@
       items + '</div>';
   }
 
+  var cveCache = {};
+  var CVE_CACHE_MS = 10 * 60 * 1000;
+  function renderCves(q, d, cached) {
+    var items = d && d.items || [];
+    if (!items.length) return '<div class="muted small">CVE для «' + h.esc(q) + '» не найдено.</div>';
+    return '<div class="muted small">Найдено в CIRCL: ' + items.length + ' (топ по CVSS)' + (cached ? ' · из кэша' : '') + '</div>' + items.map(function (c) {
+      return '<div class="cve-row"><span class="chip ' + (SEV_TONE[c.severity] || 'info') + '">' + h.esc(c.score != null ? c.score : '—') + '</span> ' +
+        '<a href="' + h.esc(c.url) + '" target="_blank" rel="noopener" class="mono">' + h.esc(c.id) + '</a> ' +
+        '<span class="muted small">' + h.esc(c.published || '') + '</span><div class="cve-sum">' + h.esc(c.summary || '') + '</div></div>';
+    }).join('');
+  }
   function loadCves(btn) {
+    if (btn.dataset.busy) return;
     var q = btn.getAttribute('data-cve-query');
     var out = btn.closest('.vuln-item').querySelector('.vuln-cve-out');
     out.hidden = false;
+    var hit = cveCache[q];
+    if (hit && Date.now() - hit.t < CVE_CACHE_MS) {
+      out.innerHTML = renderCves(q, hit.d, true);
+      return;
+    }
+    if (hit) delete cveCache[q];
+    btn.dataset.busy = '1';
     out.innerHTML = '<div class="muted small">Запрос CVE для ' + h.esc(q) + '…</div>';
-    fetch('/cve?product=' + encodeURIComponent(q), { cache: 'no-store' }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); }).then(function (res) {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 25000);
+    var init = { cache: 'no-store' };
+    if (ctrl) init.signal = ctrl.signal;
+    fetch('/cve?product=' + encodeURIComponent(q), init).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, d: d }; }); }).then(function (res) {
       var d = res.d || {};
       if (!res.ok || d.error) {
         out.innerHTML = '<div class="muted small">Не удалось получить CVE: ' + h.esc(d.error || ('http ' + res.status)) + '</div>';
         return;
       }
-      var items = d.items || [];
-      if (!items.length) { out.innerHTML = '<div class="muted small">CVE для «' + h.esc(q) + '» не найдено.</div>'; return; }
-      out.innerHTML = '<div class="muted small">Найдено в CIRCL: ' + items.length + ' (топ по CVSS)</div>' + items.map(function (c) {
-        return '<div class="cve-row"><span class="chip ' + (SEV_TONE[c.severity] || 'info') + '">' + h.esc(c.score != null ? c.score : '—') + '</span> ' +
-          '<a href="' + h.esc(c.url) + '" target="_blank" rel="noopener" class="mono">' + h.esc(c.id) + '</a> ' +
-          '<span class="muted small">' + h.esc(c.published || '') + '</span><div class="cve-sum">' + h.esc(c.summary || '') + '</div></div>';
-      }).join('');
-    }).catch(function () { out.innerHTML = '<div class="muted small">Нет связи с сервером.</div>'; });
+      cveCache[q] = { t: Date.now(), d: d };
+      out.innerHTML = renderCves(q, d, false);
+    }).catch(function (e) {
+      out.innerHTML = '<div class="muted small">' + (e && e.name === 'AbortError' ? 'CVE: превышен таймаут запроса.' : 'Нет связи с сервером.') + '</div>';
+    }).then(function () {
+      clearTimeout(timer);
+      delete btn.dataset.busy;
+    });
+  }
+  var SCAN_STORE = 'anwsc.scan.last';
+  function saveScan(d) {
+    try { localStorage.setItem(SCAN_STORE, JSON.stringify(d)); } catch (e) {}
+  }
+  function loadScan() {
+    try {
+      var raw = localStorage.getItem(SCAN_STORE);
+      if (!raw) return null;
+      var d = JSON.parse(raw);
+      return d && typeof d === 'object' && Array.isArray(d.results) ? d : null;
+    } catch (e) { return null; }
   }
 
   function renderScanResults() {
@@ -257,6 +292,7 @@
         return;
       }
       state.last = data;
+      saveScan(data);
       renderScanResults();
       if (status) {
         status.textContent = data.host + ' (' + data.ip + '): открыто ' + data.open + ' из ' +
@@ -277,6 +313,15 @@
   function initNetUi() {
     if (!$('#scanBtn')) return;
     setPresetUi();
+    var restored = loadScan();
+    if (restored) {
+      state.last = restored;
+      renderScanResults();
+      var hn = $('#scanHost');
+      if (hn && !hn.value) hn.value = restored.host || '';
+      var statusEl = $('#scanStatus');
+      if (statusEl) statusEl.textContent = 'Показан последний скан: ' + restored.host + ' (' + restored.ip + '), открыто ' + restored.open + ' из ' + restored.scanned + '.';
+    }
     var presets = $('#scanPresets');
     if (presets) presets.addEventListener('click', function (e) {
       var b = e.target && e.target.closest ? e.target.closest('button[data-preset]') : null;
