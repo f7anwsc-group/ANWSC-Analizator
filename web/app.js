@@ -209,6 +209,7 @@
   applyTheme(savedTheme);
   themeBtn.addEventListener('click', function () {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    try { document.dispatchEvent(new CustomEvent('anwsc:theme', { detail: { theme: document.documentElement.dataset.theme } })); } catch (e) {}
   });
 
   // ---------------- tabs ----------------
@@ -216,6 +217,8 @@
     $$('.tab').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
     $$('.panel').forEach(function (p) { p.hidden = p.id !== 'tab-' + name; });
     if (name === 'history') renderHistory();
+    if (name === 'settings' && window.NetToolsSettings && window.NetToolsSettings.refresh) window.NetToolsSettings.refresh();
+    try { document.dispatchEvent(new CustomEvent('anwsc:tab', { detail: { name: name } })); } catch (e) {}
     if (name === 'net') {
       if (window.NetToolsCap && window.NetToolsCap.refresh) window.NetToolsCap.refresh();
       if (window.NetToolsNet && window.NetToolsNet.refresh) window.NetToolsNet.refresh();
@@ -272,11 +275,67 @@
       }
     }
   }
+  function drawHistoryGraph(list) {
+    var card = $('#historyGraphCard');
+    var cv = $('#historyGraph');
+    if (!card || !cv || !cv.getContext) return;
+    var speeds = list.filter(function (e) { return e && e.kind === 'speed' && isFinite(Number(e.download)); }).slice(0, 12).reverse();
+    card.hidden = speeds.length === 0;
+    if (!speeds.length) return;
+    var legend = $('#historyLegend');
+    if (legend) {
+      legend.innerHTML = '<span><i style="background:var(--dl)"></i>Загрузка</span><span><i style="background:var(--ul)"></i>Отдача</span><span><i style="background:var(--ping)"></i>Пинг</span><span class="muted">замеров: ' + speeds.length + '</span>';
+    }
+    var cssW = cv.clientWidth || 360, cssH = 150, dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(cssW * dpr) || cv.height !== Math.round(cssH * dpr)) { cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr); }
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+    var padL = 30, padR = 10, padT = 12, padB = 24;
+    var plotW = cssW - padL - padR, plotH = cssH - padT - padB;
+    var dl = speeds.map(function (e) { return Math.max(0, Number(e.download) || 0); });
+    var ul = speeds.map(function (e) { return Math.max(0, Number(e.upload) || 0); });
+    var pg = speeds.map(function (e) { return Math.max(0, Number(e.ping) || 0); });
+    var maxSpeed = Math.max.apply(null, dl.concat(ul).concat([1])) * 1.12;
+    var maxPing = Math.max.apply(null, pg.concat([1])) * 1.2;
+    ctx.strokeStyle = cssVar('--stroke'); ctx.lineWidth = 1; ctx.fillStyle = cssVar('--muted'); ctx.font = '10px sans-serif';
+    var i;
+    for (i = 0; i <= 3; i++) {
+      var gy = padT + plotH * i / 3;
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(cssW - padR, gy); ctx.stroke();
+      ctx.textAlign = 'right';
+      ctx.fillText((maxSpeed * (3 - i) / 3).toFixed(maxSpeed >= 100 ? 0 : 1), padL - 4, gy + 3);
+    }
+    function xAt(idx) { return speeds.length === 1 ? padL + plotW / 2 : padL + plotW * idx / (speeds.length - 1); }
+    function yAt(v, max) { return padT + plotH - plotH * Math.max(0, Math.min(1, v / max)); }
+    function line(data, color, max, dashed) {
+      ctx.beginPath();
+      ctx.setLineDash(dashed ? [5, 4] : []);
+      ctx.strokeStyle = color; ctx.lineWidth = dashed ? 1.6 : 2.2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      data.forEach(function (v, idx) { if (idx === 0) ctx.moveTo(xAt(idx), yAt(v, max)); else ctx.lineTo(xAt(idx), yAt(v, max)); });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = color;
+      data.forEach(function (v, idx) { ctx.beginPath(); ctx.arc(xAt(idx), yAt(v, max), speeds.length > 8 ? 2.4 : 3.2, 0, Math.PI * 2); ctx.fill(); });
+    }
+    line(dl, cssVar('--dl'), maxSpeed, false);
+    line(ul, cssVar('--ul'), maxSpeed, false);
+    line(pg, cssVar('--ping'), maxPing, true);
+    ctx.fillStyle = cssVar('--muted'); ctx.textAlign = 'center';
+    var step = Math.max(1, Math.ceil(speeds.length / 6));
+    speeds.forEach(function (e, idx) {
+      if (idx % step !== 0 && idx !== speeds.length - 1) return;
+      var d = new Date(e.time);
+      ctx.fillText(pad2(d.getHours()) + ':' + pad2(d.getMinutes()), xAt(idx), cssH - 7);
+    });
+  }
   function renderHistory() {
     var list = loadHistory();
     var box = $('#historyList');
     $('#historyEmpty').hidden = list.length > 0;
     $('#clearHistory').hidden = list.length === 0;
+    drawHistoryGraph(list);
     if (!list.length) { box.innerHTML = ''; return; }
     box.innerHTML = list.map(function (e, idx) {
       if (e.kind === 'speed') {
@@ -2055,6 +2114,12 @@
     if (!text) { toast('Сначала проверьте сайт'); return; }
     copyText(text).then(function (ok) { toast(ok ? 'Отчёт по сайту скопирован' : 'Не удалось скопировать'); });
   });
+
+  window.NetToolsApp = {
+    showTab: showTab,
+    renderHistory: renderHistory,
+    historyKey: HKEY
+  };
 
   // ---------------- boot ----------------
   initSound();

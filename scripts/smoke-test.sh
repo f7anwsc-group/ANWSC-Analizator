@@ -27,7 +27,7 @@ expect_contains() { if printf '%s' "$2" | grep -q -- "$3"; then ok "$1"; else ba
 
 echo "== статика и ассеты"
 expect_eq "GET /health" "$(curl -s -m 3 "$BASE/health")" '{"ok":true}'
-for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js /net.js /wifi.js /wifiui.js /outage.js /api.js /server.js /wordlists/default.txt /sw.js /manifest.webmanifest /icons/icon.svg /icons/icon-192.png; do
+for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js /net.js /wifi.js /wifiui.js /outage.js /api.js /server.js /errors.js /settings.js /wordlists/default.txt /sw.js /manifest.webmanifest /icons/icon.svg /icons/icon-192.png; do
   code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$BASE$f")"
   expect_eq "GET $f" "$code" "200"
 done
@@ -37,6 +37,10 @@ expect_contains "секция API в разметке" "$INDEX" 'id="tab-integra
 expect_contains "карточка API в разметке" "$INDEX" 'id="apiCard"'
 expect_eq "карточка API не дублируется" "$(printf '%s' "$INDEX" | grep -o 'id="apiCard"' | wc -l | tr -d ' ')" "1"
 expect_contains "выбор типа VirusTotal и хеш" "$INDEX" 'value="files"'
+expect_contains "вкладка настроек в разметке" "$INDEX" 'data-tab="settings"'
+expect_contains "анализатор ошибок в разметке" "$INDEX" 'id="errorCard"'
+expect_contains "графики истории и ошибок в разметке" "$INDEX" 'id="historyGraph"'
+expect_contains "график распределения портов в разметке" "$INDEX" 'id="scanGraph"'
 HDR="$(curl -s -m 3 -D - -o /dev/null -H 'Accept-Encoding: gzip' "$BASE/")"
 expect_contains "gzip для index.html" "$HDR" "content-encoding: gzip"
 expect_contains "ETag для index.html" "$HDR" "etag:"

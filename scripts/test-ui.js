@@ -129,7 +129,7 @@ def('FormData', class FormData { append() {} });
 def('Image', class Image { set src(v) { if (this.onload) this.onload(); } });
 g.addEventListener = () => {}; g.removeEventListener = () => {};
 
-const scripts = ['server.js', 'sound.js', 'diag.js', 'cap.js', 'capui.js', 'net.js', 'wifi.js', 'wifiui.js', 'outage.js', 'api.js', 'app.js'];
+const scripts = ['errors.js', 'server.js', 'sound.js', 'diag.js', 'cap.js', 'capui.js', 'net.js', 'wifi.js', 'wifiui.js', 'outage.js', 'api.js', 'app.js', 'settings.js'];
 const loadErrors = [];
 for (const s of scripts) {
   try { vm.runInThisContext(fs.readFileSync(root + s, 'utf8'), { filename: s }); }
@@ -145,6 +145,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('API-карточка не дублируется во вкладке «Сеть»', (html.match(/id="apiCard"/g) || []).length === 1);
   check('в разметке есть выбор типа VirusTotal и «Хранить ключ»', /id="vtKind"/.test(html) && /id="vtRemember"/.test(html) && /id="aiRemember"/.test(html));
   check('integrations.js не подключён (логика объединена в api.js)', !/integrations\.js/.test(html));
+  check('вкладка «Настройки» и панель в разметке', /data-tab="settings"/.test(html) && /id="tab-settings"/.test(html) && /id="setTheme"/.test(html));
+  check('анализатор ошибок, самодиагностика и графики в разметке', /id="errorCard"/.test(html) && /id="errorGraph"/.test(html) && /id="selfCheckBtn"/.test(html) && /id="historyGraphCard"/.test(html) && /id="scanGraph"/.test(html));
+  check('скрипты errors.js и settings.js подключены', /src="errors\.js"/.test(html) && /src="settings\.js"/.test(html));
 
   console.log('== адрес сервера (APK/сеть)');
   check('в браузере по умолчанию адрес страницы', g.NetToolsServer.base() === '');
@@ -165,6 +168,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('блок уязвимостей и кнопка AI-анализа', /vuln-box/.test(els['#scanResults'].innerHTML) && /data-ai-scan/.test(els['#scanResults'].innerHTML) && /Веб-сервер раскрывает версию/.test(els['#scanResults'].innerHTML));
   check('статус скана с временем', /открыто 2 из 4/.test(els['#scanStatus'].textContent));
   check('последний скан сохранён в localStorage', /"host":"127\.0\.0\.1"/.test(localStorage.getItem('anwsc.scan.last') || ''));
+  check('график распределения портов показан', els['#scanChart'].hidden === false && /открытые: <b>2<\/b>/.test(els['#scanChartLegend'].innerHTML) && /фильтруются: <b>1<\/b>/.test(els['#scanChartLegend'].innerHTML));
 
   console.log('== сбои Detector404/Downdetector');
   g.NetToolsOutage.check('google.com');
@@ -242,6 +246,35 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('AI без «Хранить ключ» очищает ключ после запроса', localStorage.getItem('anwsc.ai.key') === null && els['#aiKey'].value === '');
   els['#aiRemember'].checked = true;
   els['#aiKey'].value = 'sk-test';
+
+  console.log('== анализатор ошибок и настройки');
+  g.NetToolsErrors.clear();
+  g.NetToolsErrors.log('error', 'js', 'Uncaught TypeError: Cannot read properties of null', { stack: 'at scan (net.js:1:1)', context: 'window.onerror' });
+  g.NetToolsErrors.log('warn', 'network', 'Сетевая ошибка: timeout', { context: 'GET /health' });
+  g.NetToolsErrors.log('error', 'http', 'HTTP 503 Service Unavailable · GET /scan', { code: 503, context: 'GET /scan' });
+  const ea = g.NetToolsErrors.analyze();
+  check('анализатор группирует ошибки и считает статистику', ea.summary.total === 3 && ea.summary.errors === 2 && ea.summary.warnings === 1 && ea.groups.length >= 2, JSON.stringify(ea.summary));
+  check('анализатор определяет причину TypeError и даёт рекомендацию', ea.groups.some(x => x.id === 'type' && /Рекомендация/.test(g.NetToolsErrors.report())) && ea.groups.some(x => x.id === 'http5xx'));
+  g.NetToolsErrors.render();
+  check('карточка ошибок показывает статистику и группы', /всего событий/.test(els['#errorStats'].innerHTML) && /Рекомендация:/.test(els['#errorGroups'].innerHTML) && /HTTP 503/.test(els['#errorLog'].innerHTML));
+  check('отчёт анализатора содержит рекомендации и стек', /ANWSC\(Analizator\) — отчёт анализатора ошибок/.test(g.NetToolsErrors.report()) && /Рекомендация:/.test(g.NetToolsErrors.report()));
+  g.NetToolsErrors.clear();
+  check('очистка журнала ошибок работает', g.NetToolsErrors.analyze().summary.total === 0);
+
+  g.NetToolsSettings.set({ theme: 'light', accent: 'violet', compact: true, motion: false, defaultTab: 'history' }, true);
+  const st = g.NetToolsSettings.get();
+  check('настройки применяют тему, акцент и плотность', document.documentElement.dataset.theme === 'light' && document.documentElement.dataset.accent === 'violet' && document.documentElement.dataset.density === 'compact' && document.documentElement.dataset.motion === 'off');
+  check('настройки сохраняются в localStorage', st.theme === 'light' && st.defaultTab === 'history' && JSON.parse(localStorage.getItem('anwsc.settings.v1')).accent === 'violet');
+  g.NetToolsSettings.set({ theme: 'dark', accent: 'emerald', compact: false, motion: true, defaultTab: 'speed' }, true);
+  check('переключение темы и акцента обратно', document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.accent === 'emerald' && document.documentElement.dataset.density === 'comfortable');
+  const sc = await g.NetToolsSettings.runSelfCheck();
+  check('самодиагностика проверяет сервер, хранилище и модули', sc && sc.checks.length >= 8 && sc.checks.some(c => c.title === 'Сервер ANWSC(A)' && c.ok) && sc.checks.some(c => c.title === 'Локальное хранилище' && c.ok) && /Сервер ANWSC\(A\)/.test(els['#selfCheckOut'].innerHTML));
+  localStorage.setItem('nettools_history_v1', JSON.stringify([
+    { kind: 'speed', time: Date.now() - 60000, download: 95, upload: 40, ping: 12, letter: 'A', cls: 'ok' },
+    { kind: 'speed', time: Date.now(), download: 120, upload: 52, ping: 9, letter: 'A', cls: 'ok' }
+  ]));
+  g.NetToolsApp.renderHistory();
+  check('график динамики скорости строится по истории', els['#historyGraphCard'].hidden === false && /Загрузка/.test(els['#historyLegend'].innerHTML) && /замеров: 2/.test(els['#historyLegend'].innerHTML));
 
   console.log('== Wi-Fi');
   await g.NetToolsWifiUi.refresh();

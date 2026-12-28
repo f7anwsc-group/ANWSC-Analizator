@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#071426">
-  <meta name="description" content="ANWSC(A) — скорость интернета, проверка доступности хостов и сайтов, полная диагностика подключения.">
-  <title>ANWSC(A) — скорость, доступность, диагностика</title>
+  <meta name="description" content="ANWSC(Analizator) — скорость интернета, проверка доступности хостов и сайтов, аудит сети, аналитика и диагностика ошибок.">
+  <title>ANWSC(Analizator) — скорость, доступность, диагностика</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -23,7 +23,10 @@
         <p>скорость · доступность · диагностика</p>
       </div>
     </div>
-    <button id="themeBtn" class="pill small" type="button">Светлая тема</button>
+    <div class="top-actions">
+      <span id="onlineBadge" class="chip ok small online-badge"><i class="dot-live"></i><span>online</span></span>
+      <button id="themeBtn" class="pill small" type="button">Светлая тема</button>
+    </div>
   </header>
 
   <nav class="tabs" id="tabs" aria-label="Разделы">
@@ -54,6 +57,10 @@
     <button class="tab" data-tab="history" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <span>История</span>
+    </button>
+    <button class="tab" data-tab="settings" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.38.43.7.8.9H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      <span>Настройки</span>
     </button>
   </nav>
 
@@ -328,6 +335,10 @@
           <div id="scanStatus" class="status">Укажите сайт или IP и выберите набор портов. Скан идёт с вашего устройства через локальный сервер ANWSC(A) (TCP connect), UDP не сканируется.</div>
         </div>
         <div id="scanSummary" class="check-stats" hidden></div>
+        <div id="scanChart" class="scan-chart" hidden>
+          <canvas id="scanGraph" height="96"></canvas>
+          <div id="scanChartLegend" class="chart-legend"></div>
+        </div>
       </div>
       <div id="scanResults"></div>
       <p class="note">Сканируйте только свои ресурсы или ресурсы, на анализ которых у вас есть разрешение. Открытый порт не всегда означает уязвимость: закрытые порты отвечают отказом, отфильтрованные — не отвечают (фаервол).</p>
@@ -487,6 +498,93 @@
       <p class="note">API-ключи не отправляются на сервер ANWSC(A) в открытом виде для хранения: сервер лишь транзитом передаёт их выбранному провайдеру. Запросы к VirusTotal и AI идут через локальный сервер ANWSC(A), поэтому работают в Android-приложении и при отсутствии CORS. Проверка VirusTotal не загружает файлы и не запускает сканирование.</p>
     </section>
 
+    <!-- ================= НАСТРОЙКИ ================= -->
+    <section id="tab-settings" class="panel" hidden>
+      <div class="card">
+        <div class="card-title">Оформление</div>
+        <p class="muted small">Тема и акцент применяются сразу и сохраняются на этом устройстве.</p>
+        <div class="field">
+          <span class="label">Тема</span>
+          <div class="pills" id="setTheme" role="group" aria-label="Тема оформления">
+            <button class="pill" type="button" data-theme-opt="auto">Авто</button>
+            <button class="pill" type="button" data-theme-opt="dark">Тёмная</button>
+            <button class="pill" type="button" data-theme-opt="light">Светлая</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Акцентный цвет</span>
+          <div class="pills accent-pills" id="setAccent" role="group" aria-label="Акцентный цвет">
+            <button class="pill accent-pill" type="button" data-accent-opt="emerald"><i style="background:#2fe0a0"></i>Изумруд</button>
+            <button class="pill accent-pill" type="button" data-accent-opt="cyan"><i style="background:#22c1f0"></i>Лазурь</button>
+            <button class="pill accent-pill" type="button" data-accent-opt="violet"><i style="background:#a77bff"></i>Фиолет</button>
+            <button class="pill accent-pill" type="button" data-accent-opt="amber"><i style="background:#f5b942"></i>Янтарь</button>
+            <button class="pill accent-pill" type="button" data-accent-opt="rose"><i style="background:#ff6b8b"></i>Роза</button>
+          </div>
+        </div>
+        <div class="settings-toggles">
+          <label class="switch-row"><input id="setCompact" type="checkbox"><span class="switch"></span><span><b>Компактный режим</b><small class="muted">меньше отступов — больше данных на экране</small></span></label>
+          <label class="switch-row"><input id="setMotion" type="checkbox"><span class="switch"></span><span><b>Анимации интерфейса</b><small class="muted">плавные переходы и эффекты</small></span></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Удобство и данные</div>
+        <div class="field">
+          <label for="setDefaultTab">Вкладка при запуске</label>
+          <select id="setDefaultTab" class="api-select">
+            <option value="speed">Скорость</option>
+            <option value="check">Хост</option>
+            <option value="diag">Диагностика</option>
+            <option value="site">Сайт</option>
+            <option value="net">Сеть</option>
+            <option value="integrations">API</option>
+            <option value="history">История</option>
+            <option value="settings">Настройки</option>
+          </select>
+        </div>
+        <label class="switch-row"><input id="setErrorCapture" type="checkbox"><span class="switch"></span><span><b>Захватывать ошибки приложения</b><small class="muted">журнал JS-ошибок, промисов, сети и HTTP 5xx</small></span></label>
+        <div class="btn-row settings-actions">
+          <button id="setOpenServer" class="pill small" type="button">Адрес сервера</button>
+          <button id="setClearScan" class="pill small" type="button">Удалить сохранённый скан</button>
+          <button id="setClearHistory" class="pill small" type="button">Очистить историю</button>
+          <button id="setExport" class="pill small" type="button">Экспорт настроек и отчёта</button>
+          <button id="setReset" class="pill small danger" type="button">Сбросить настройки</button>
+        </div>
+        <div class="settings-meta"><span id="setStorage" class="muted small"></span><span id="setVersion" class="muted small"></span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Самодиагностика</div>
+        <p class="muted small">Проверяет хранилище, сеть, сервер ANWSC(A), Service Worker, графики, WebCrypto, модули и журнал ошибок. Результаты помогут понять причину сбоя.</p>
+        <button id="selfCheckBtn" class="pill primary-small" type="button">ПРОВЕРИТЬ ПРИЛОЖЕНИЕ</button>
+        <div id="selfCheckOut" class="selfcheck-out"></div>
+      </div>
+
+      <div class="card" id="errorCard">
+        <div class="error-head">
+          <div class="card-title">Анализатор ошибок приложения</div>
+          <span id="errorChip" class="chip ok">чисто</span>
+        </div>
+        <p class="muted small">Автоматически перехватывает ошибки JavaScript, необработанные промисы, сбои сети и ответы 5xx, группирует по причинам и предлагает решение. Журнал хранится только на этом устройстве.</p>
+        <div id="errorStats" class="check-stats mini"></div>
+        <div class="graph-wrap">
+          <div class="graph-head"><span>События по времени</span><span class="muted small">ошибки · предупреждения · инфо</span></div>
+          <canvas id="errorGraph" height="140"></canvas>
+        </div>
+        <div id="errorUpdated" class="muted small"></div>
+        <div class="btn-row error-actions">
+          <button id="errorRefresh" class="pill small" type="button">Обновить анализ</button>
+          <button id="errorCopy" class="pill small" type="button">Копировать отчёт</button>
+          <button id="errorExport" class="pill small" type="button">Скачать JSON</button>
+          <button id="errorClear" class="pill small danger" type="button">Очистить журнал</button>
+        </div>
+        <div class="wifi-sub">Что нашёл анализатор</div>
+        <div id="errorGroups" class="err-groups"></div>
+        <div class="wifi-sub">Последние события</div>
+        <div id="errorLog" class="err-log"></div>
+      </div>
+    </section>
+
     <!-- ================= ИСТОРИЯ ================= -->
     <section id="tab-history" class="panel" hidden>
       <div class="history-head">
@@ -495,6 +593,11 @@
           <div class="muted small">Замеры скорости, проверки хостов и сайтов хранятся на этом устройстве</div>
         </div>
         <button id="clearHistory" class="pill small" type="button">Очистить</button>
+      </div>
+      <div class="card graph-card" id="historyGraphCard" hidden>
+        <div class="graph-head"><span>Динамика замеров скорости</span><span id="historyLegend" class="chart-legend inline-legend"></span></div>
+        <canvas id="historyGraph" height="150"></canvas>
+        <div class="muted small graph-note">Сплошные линии — загрузка и отдача (Мбит/с, левая шкала), пунктир — пинг (своя шкала). Показаны последние 12 замеров.</div>
       </div>
       <div id="historyEmpty" class="empty">
         <div class="empty-title">Пока пусто</div>
@@ -524,6 +627,7 @@
   </div>
 </div>
 
+<script src="errors.js"></script>
 <script src="server.js"></script>
 <script src="sound.js"></script>
 <script src="diag.js"></script>
@@ -535,5 +639,6 @@
 <script src="outage.js"></script>
 <script src="api.js"></script>
 <script src="app.js"></script>
+<script src="settings.js"></script>
 </body>
 </html>

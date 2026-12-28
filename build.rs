@@ -8,6 +8,7 @@ use std::path::PathBuf;
 const FILES: &[&str] = &[
     "index.html",
     "styles.css",
+    "errors.js",
     "app.js",
     "sound.js",
     "diag.js",
@@ -19,6 +20,7 @@ const FILES: &[&str] = &[
     "outage.js",
     "api.js",
     "server.js",
+    "settings.js",
     "wordlists/default.txt",
     "sw.js",
     "manifest.webmanifest",

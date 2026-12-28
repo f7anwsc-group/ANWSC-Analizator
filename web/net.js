@@ -201,12 +201,66 @@
     } catch (e) { return null; }
   }
 
+  function cssVar(name, fb) {
+    try { var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fb; } catch (e) { return fb; }
+  }
+  function drawScanChart(open, filt, closed, scanned) {
+    var wrap = $('#scanChart'), cv = $('#scanGraph'), legend = $('#scanChartLegend');
+    if (!wrap || !cv || !cv.getContext) return;
+    wrap.hidden = false;
+    var parts = [
+      { n: open, label: 'открытые', color: cssVar('--ok', '#2fe0a0') },
+      { n: filt, label: 'фильтруются', color: cssVar('--warn', '#f5b942') },
+      { n: closed, label: 'закрытые', color: cssVar('--muted', '#8ea5c4') }
+    ];
+    var total = open + filt + closed || scanned || 1;
+    if (legend) {
+      legend.innerHTML = parts.map(function (p) {
+        return '<span><i style="background:' + p.color + '"></i>' + p.label + ': <b>' + p.n + '</b></span>';
+      }).join('') + '<span class="muted">всего: ' + total + '</span>';
+    }
+    var cssW = cv.clientWidth || 360, cssH = 96, dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(cssW * dpr) || cv.height !== Math.round(cssH * dpr)) {
+      cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+    }
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+    var cx = cssW / 2, cy = cssH / 2, r = 31, lw = 13;
+    var start = -Math.PI / 2, gap = parts.filter(function (p) { return p.n > 0; }).length > 1 ? 0.035 : 0;
+    ctx.lineCap = 'butt';
+    parts.forEach(function (p) {
+      if (!p.n) return;
+      var ang = Math.PI * 2 * p.n / total;
+      if (ang <= gap * 2) gap = 0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, start + gap, start + ang - gap);
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+      start += ang;
+    });
+    ctx.fillStyle = cssVar('--text', '#eaf2ff');
+    ctx.textAlign = 'center';
+    ctx.font = '700 16px sans-serif';
+    ctx.fillText(String(scanned || total), cx, cy + 2);
+    ctx.font = '9px sans-serif';
+    ctx.fillStyle = cssVar('--muted', '#8ea5c4');
+    ctx.fillText('портов проверено', cx, cy + 14);
+  }
   function renderScanResults() {
     var d = state.last;
     var box = $('#scanResults');
     var sum = $('#scanSummary');
     if (!box || !sum) return;
-    if (!d) { box.innerHTML = ''; sum.hidden = true; return; }
+    if (!d) {
+      box.innerHTML = '';
+      sum.hidden = true;
+      var sc = $('#scanChart');
+      if (sc) sc.hidden = true;
+      return;
+    }
     sum.hidden = false;
     var res = d.results || [];
     var open = res.filter(function (r) { return r.state === 'open'; });
@@ -216,6 +270,7 @@
     sum.innerHTML = statHtml('хост', d.host) + statHtml('IP', ips) + statHtml('DNS', d.dns_ms + ' мс') +
       statHtml('просканировано', d.scanned) + statHtml('открыто', open.length, open.length ? 'good' : '') +
       statHtml('время', Math.round((d.elapsed_ms || 0)) + ' мс');
+    drawScanChart(open.length, filt.length, closed.length, d.scanned || res.length);
     var html = '';
     if (open.length) {
       html += '<div class="scan-group-title open">Открытые порты <span class="muted small">' + open.length + '</span></div>' +
@@ -289,6 +344,7 @@
         var code = data && data.error ? data.error : 'network';
         if (status) status.textContent = errorText(code);
         h.toast(errorText(code));
+        if (window.NetToolsErrors) window.NetToolsErrors.log('warn', 'scan', 'Скан портов: ' + errorText(code), { context: host, code: code });
         return;
       }
       state.last = data;
@@ -304,6 +360,7 @@
       var msg = aborted ? 'Скан прерван по таймауту.' : 'Нет связи с сервером ANWSC(A).';
       if (status) status.textContent = msg;
       h.toast(msg);
+      if (window.NetToolsErrors) window.NetToolsErrors.log(aborted ? 'warn' : 'error', aborted ? 'timeout' : 'network', 'Скан портов: ' + msg, { context: host });
     } finally {
       clearTimeout(timer);
       setScanning(false);
@@ -338,7 +395,14 @@
 
   window.NetToolsNet = {
     refresh: function () { if (state.last) renderScanResults(); },
-    last: function () { return state.last; }
+    last: function () { return state.last; },
+    clearSaved: function () {
+      state.last = null;
+      try { localStorage.removeItem(SCAN_STORE); } catch (e) {}
+      renderScanResults();
+      var st = $('#scanStatus');
+      if (st) st.textContent = 'Сохранённый скан удалён. Укажите сайт или IP и запустите новый скан.';
+    }
   };
   initNetUi();
 })();
