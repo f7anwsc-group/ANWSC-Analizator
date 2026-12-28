@@ -150,7 +150,7 @@ def('XMLHttpRequest', FakeXHR);
 def('Image', class Image { set src(v) { if (this.onload) this.onload(); } });
 g.addEventListener = () => {}; g.removeEventListener = () => {};
 
-const scripts = ['errors.js', 'server.js', 'sound.js', 'diag.js', 'cap.js', 'capui.js', 'net.js', 'wifi.js', 'wifiui.js', 'outage.js', 'api.js', 'app.js', 'settings.js'];
+const scripts = ['errors.js', 'server.js', 'sound.js', 'diag.js', 'cap.js', 'capui.js', 'net.js', 'wifi.js', 'wifiui.js', 'vpn.js', 'outage.js', 'api.js', 'app.js', 'settings.js'];
 const loadErrors = [];
 for (const s of scripts) {
   try { vm.runInThisContext(fs.readFileSync(root + s, 'utf8'), { filename: s }); }
@@ -171,6 +171,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('кнопка «Назад» и заметки к живому графику в разметке', /id="settingsBack"/.test(html) && /Живой график/.test(fs.readFileSync(path.join(root, 'app.js'), 'utf8')));
   check('анализатор ошибок, самодиагностика и графики в разметке', /id="errorCard"/.test(html) && /id="errorGraph"/.test(html) && /id="selfCheckBtn"/.test(html) && /id="historyGraphCard"/.test(html) && /id="scanGraph"/.test(html));
   check('скрипты errors.js и settings.js подключены', /src="errors\.js"/.test(html) && /src="settings\.js"/.test(html));
+  check('вкладка VPN и модуль интеграции ANWSC(VPN) в разметке', /data-tab="vpn"/.test(html) && /id="tab-vpn"/.test(html) && /id="vpnCard"/.test(html) && /id="vpnConfig"/.test(html) && /id="vpnAnalyze"/.test(html) && /id="vpnFetch"/.test(html) && /id="vpnNetwork"/.test(html) && /id="vpnUpdates"/.test(html) && /src="vpn\.js"/.test(html) && /github\.com\/plevokvselennoy47\/anwsc-vpn-/.test(html));
+  check('VPN: перечислены протоколы ANWSC(VPN)', /WireGuard/.test(html) && /AmneziaWG/.test(html) && /OpenVPN/.test(html) && /VLESS Reality/.test(html) && /Hysteria2/.test(html));
 
   console.log('== адрес сервера (APK/сеть)');
   check('в браузере по умолчанию адрес страницы', g.NetToolsServer.base() === '');

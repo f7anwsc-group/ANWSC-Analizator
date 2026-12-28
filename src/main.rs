@@ -26,6 +26,7 @@ mod ai;
 mod outage;
 mod speedtest;
 mod vuln;
+mod vpn;
 mod wifi;
 
 include!(concat!(env!("OUT_DIR"), "/assets.rs"));
@@ -1169,9 +1170,103 @@ async fn handle_cve(state: &State, uri: Uri) -> Response<Full<Bytes>> {
     json_body(body)
 }
 
+
+fn vpn_json(status: StatusCode, body: serde_json::Value) -> Response<Full<Bytes>> {
+    let mut resp = Response::new(Full::new(Bytes::from(body.to_string())));
+    *resp.status_mut() = status;
+    resp.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json; charset=utf-8"));
+    resp.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    resp
+}
+
+async fn vpn_blocking(fut: impl std::future::Future<Output = Result<serde_json::Value, (StatusCode, serde_json::Value)>> + Send + 'static) -> Response<Full<Bytes>> {
+    match fut.await {
+        Ok(v) => vpn_json(StatusCode::OK, v),
+        Err((st, v)) => vpn_json(st, v),
+    }
+}
+
+fn vpn_err(status: StatusCode, code: &str, message: impl Into<String>) -> (StatusCode, serde_json::Value) {
+    (status, json!({ "ok": false, "error": code, "message": message.into() }))
+}
+
+async fn handle_vpn(method: &Method, path: &str, uri: Uri, body: Incoming, headers: &HeaderMap) -> Response<Full<Bytes>> {
+    if path == "/vpn/status" {
+        if method != Method::GET {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        let res = tokio::task::spawn_blocking(vpn::status).await;
+        return match res {
+            Ok(v) => vpn_json(StatusCode::OK, v),
+            Err(_) => vpn_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "ok": false, "error": "internal", "message": "Не удалось получить статус ANWSC(VPN)" })),
+        };
+    }
+    if path == "/vpn/network-test" {
+        if method != Method::GET {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        let res = tokio::task::spawn_blocking(vpn::network::test_connectivity).await;
+        return match res {
+            Ok(v) => vpn_json(StatusCode::OK, json!({ "ok": true, "result": v })),
+            Err(_) => vpn_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "ok": false, "error": "internal", "message": "Не удалось выполнить сетевой тест" })),
+        };
+    }
+    if path == "/vpn/updates" {
+        if method != Method::GET {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        let current = query_param(uri.query().unwrap_or(""), "current").unwrap_or_else(|| vpn::VPN_VERSION.to_string());
+        let current: String = current.trim().chars().filter(|c| c.is_ascii_digit() || *c == '.').take(20).collect();
+        let current = if current.is_empty() { vpn::VPN_VERSION.to_string() } else { current };
+        return vpn_blocking(async move {
+            match tokio::task::spawn_blocking(move || vpn::updates_public(&current)).await {
+                Ok(Ok(v)) => Ok(v),
+                Ok(Err(msg)) => Err(vpn_err(StatusCode::UNPROCESSABLE_ENTITY, "updates_failed", msg)),
+                Err(_) => Err(vpn_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Не удалось проверить обновления ANWSC(VPN)")),
+            }
+        }).await;
+    }
+    if path == "/vpn/analyze" || path == "/vpn/fetch" {
+        if method != Method::POST {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        if !same_origin_only(headers) {
+            return plain(StatusCode::FORBIDDEN, "forbidden");
+        }
+        let Ok(collected) = Limited::new(body, 2 * 1024 * 1024).collect().await else {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "bad_request", "message": "Слишком большой запрос: конфиг или подписка ограничены 1 МБ" }));
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&collected.to_bytes()) else {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "bad_request", "message": "Некорректный JSON в запросе" }));
+        };
+        let input = v.get("input").or_else(|| v.get("url")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        if input.trim().is_empty() {
+            let msg = if path == "/vpn/fetch" { "Укажите HTTPS-ссылку на подписку ANWSC(VPN)" } else { "Вставьте конфиг ANWSC(VPN) или HTTPS-ссылку на подписку" };
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "empty_input", "message": msg }));
+        }
+        if input.len() > 2 * 1024 * 1024 {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "too_large", "message": "Конфиг слишком большой (максимум 1 МБ)" }));
+        }
+        let is_fetch = path == "/vpn/fetch";
+        let fut = async move {
+            let joined = tokio::task::spawn_blocking(move || {
+                if is_fetch { vpn::fetch_public(&input) } else { vpn::analyze_public(&input) }
+            });
+            match tokio::time::timeout(Duration::from_secs(30), joined).await {
+                Ok(Ok(Ok(v))) => Ok(v),
+                Ok(Ok(Err(msg))) => Err(vpn_err(StatusCode::UNPROCESSABLE_ENTITY, "vpn_invalid", msg)),
+                Ok(Err(_)) => Err(vpn_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Не удалось обработать VPN-конфиг")),
+                Err(_) => Err(vpn_err(StatusCode::GATEWAY_TIMEOUT, "timeout", "Превышено время ожидания загрузки подписки (30 с)")),
+            }
+        };
+        return vpn_blocking(fut).await;
+    }
+    json_body(json!({"error": "not_found", "message": "Неизвестный метод VPN API"}).to_string())
+}
+
 async fn handle(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Bytes>> {
     let (parts, body) = req.into_parts();
-    let path = parts.uri.path();
+    let path = parts.uri.path().to_string();
     if parts.method == Method::OPTIONS {
         return cors_preflight(&parts.headers);
     }
@@ -1241,7 +1336,10 @@ async fn handle(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Byte
         }
         return wifi::handle_crack(body, same_origin_only(&parts.headers)).await;
     }
-    serve_static(&parts.method, path, &parts.headers)
+    if path == "/vpn" || path.starts_with("/vpn/") {
+        return handle_vpn(&parts.method, &path, parts.uri, body, &parts.headers).await;
+    }
+    serve_static(&parts.method, &path, &parts.headers)
 }
 
 #[tokio::main]
@@ -1288,6 +1386,7 @@ async fn main() {
     println!("ANWSC(Analizator) (Rust): http://{}:{} (HOST={}, PORT={})", host, port, host, port);
     println!("API-прокси: /proxy?url=... (check-host.net, speedtest-ru.ru, detector404.ru, downdetector.com, 2ip.io, virustotal.com)");
     println!("AI: POST /ai (OpenAI-совместимые API), GET /ai/check?base=...");
+    println!("VPN (ANWSC VPN): GET /vpn/status, POST /vpn/analyze, POST /vpn/fetch, GET /vpn/network-test, GET /vpn/updates");
     println!("Аудит: /scan (уязвимости портов), /cve, /outage (Detector404 и Downdetector), /resolve, /speedtest (speedtest.net, живые сэмплы), /wifi/status, /wifi/crack");
     println!("Статика встроена в бинарник: {} файлов, gzip + ETag", ASSETS.len());
 

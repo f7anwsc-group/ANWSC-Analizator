@@ -17,6 +17,7 @@ const FILES: &[&str] = &[
     "net.js",
     "wifi.js",
     "wifiui.js",
+    "vpn.js",
     "outage.js",
     "api.js",
     "server.js",

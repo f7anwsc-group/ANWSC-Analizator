@@ -221,14 +221,14 @@
     if (!name) name = 'speed';
     if (name !== 'settings') lastTab = name;
     var tabs = $$('.tab');
-    if (!tabs.length) tabs = ['speed', 'check', 'diag', 'site', 'net', 'history'].map(function (n) {
+    if (!tabs.length) tabs = ['speed', 'check', 'diag', 'site', 'net', 'vpn', 'history'].map(function (n) {
       var el = document.querySelector('.tab[data-tab="' + n + '"]');
       return el || { dataset: { tab: n }, classList: { toggle: function () {} } };
     });
     tabs.forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
     var panels = $$('.panel');
     if (!panels.length) {
-      ['speed', 'check', 'diag', 'site', 'net', 'integrations', 'history', 'settings'].forEach(function (n) {
+      ['speed', 'check', 'diag', 'site', 'net', 'vpn', 'history', 'settings'].forEach(function (n) {
         var el = null;
         try { el = document.getElementById('tab-' + n); } catch (e) {}
         if (el) el.hidden = n !== name;
@@ -249,6 +249,7 @@
       if (window.NetToolsNet && window.NetToolsNet.refresh) window.NetToolsNet.refresh();
       if (window.NetToolsWifiUi && window.NetToolsWifiUi.refresh) window.NetToolsWifiUi.refresh();
     }
+    if (name === 'vpn' && window.NetToolsVpn && window.NetToolsVpn.refresh) window.NetToolsVpn.refresh();
   }
   $$('.tab').forEach(function (b) { b.addEventListener('click', function () { showTab(b.dataset.tab); }); });
   if (settingsBtn) settingsBtn.addEventListener('click', function () {

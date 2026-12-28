@@ -27,7 +27,7 @@ expect_contains() { if printf '%s' "$2" | grep -q -- "$3"; then ok "$1"; else ba
 
 echo "== статика и ассеты"
 expect_eq "GET /health" "$(curl -s -m 3 "$BASE/health")" '{"ok":true}'
-for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js /net.js /wifi.js /wifiui.js /outage.js /api.js /server.js /errors.js /settings.js /wordlists/default.txt /sw.js /manifest.webmanifest /icons/icon.svg /icons/icon-192.png; do
+for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js /net.js /wifi.js /wifiui.js /vpn.js /outage.js /api.js /server.js /errors.js /settings.js /wordlists/default.txt /sw.js /manifest.webmanifest /icons/icon.svg /icons/icon-192.png; do
   code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$BASE$f")"
   expect_eq "GET $f" "$code" "200"
 done
@@ -38,6 +38,10 @@ expect_contains "AI-чат перенесён в настройки" "$INDEX" 'i
 expect_contains "поле ввода сообщения AI-чата" "$INDEX" 'id="aiChatInput"'
 expect_eq "карточка API не дублируется" "$(printf '%s' "$INDEX" | grep -o 'id="apiCard"' | wc -l | tr -d ' ')" "1"
 expect_contains "выбор типа VirusTotal и хеш" "$INDEX" 'value="files"'
+expect_contains "вкладка VPN в разметке" "$INDEX" 'data-tab="vpn"'
+expect_contains "панель VPN в разметке" "$INDEX" 'id="tab-vpn"'
+expect_contains "поле VPN-конфига в разметке" "$INDEX" 'id="vpnConfig"'
+expect_contains "ссылка на репозиторий ANWSC(VPN)" "$INDEX" 'github.com/plevokvselennoy47/anwsc-vpn-'
 expect_contains "отдельная кнопка настроек в разметке" "$INDEX" 'id="settingsBtn"'
 expect_contains "панель настроек в разметке" "$INDEX" 'id="tab-settings"'
 expect_contains "кнопка возврата из настроек" "$INDEX" 'id="settingsBack"'
@@ -181,6 +185,28 @@ expect_contains "сбои: Detector404 распознал сервис" "$OUT" '
 expect_contains "сбои: некорректный хост" "$(curl -s -m 5 "$BASE/outage?host=bad%20host!")" '"error":"bad_host"'
 expect_contains "сбои: IP не поддерживается как имя сервиса" "$(curl -s -m 30 "$BASE/outage?host=1.1.1.1" || true)" 'ip_not_supported'
 expect_eq "сбои: POST -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$BASE/outage?host=google.com")" "405"
+
+echo "== VPN (интеграция ANWSC(VPN))"
+VPNSTATUS="$(curl -s -m 15 "$BASE/vpn/status" || true)"
+expect_contains "VPN: статус интеграции" "$VPNSTATUS" '"service":"anwsc-vpn"'
+expect_contains "VPN: ссылка на исходный репозиторий" "$VPNSTATUS" 'plevokvselennoy47/anwsc-vpn-'
+expect_contains "VPN: инструменты WireGuard/AmneziaWG/OpenVPN/sing-box" "$VPNSTATUS" '"wireguard"'
+expect_contains "VPN: инструмент sing-box" "$VPNSTATUS" '"singbox"'
+expect_contains "VPN: список протоколов" "$VPNSTATUS" '"vless-reality"'
+WG='[Interface]\nPrivateKey = AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\nAddress = 10.99.0.2\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=\nAllowedIps = 0.0.0.0/0\nEndpoint = vpn.example.test:51820\n'
+VPNAN="$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d "{\"input\":\"$WG\"}" "$BASE/vpn/analyze" || true)"
+expect_contains "VPN: WireGuard-конфиг распознан" "$VPNAN" '"ok":true'
+expect_contains "VPN: протокол wireguard" "$VPNAN" '"protocol":"wireguard"'
+expect_contains "VPN: endpoint извлечён" "$VPNAN" '"endpoint":"vpn.example.test:51820"'
+expect_contains "VPN: секреты не возвращаются в ответе" "$VPNAN" '"hasSecret":true'
+expect_eq "VPN: приватный ключ не утекает в ответ" "$(printf '%s' "$VPNAN" | grep -c 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8' || true)" "0"
+expect_contains "VPN: некорректный конфиг -> русская ошибка" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"input":"просто текст"}' "$BASE/vpn/analyze")" '"error":"vpn_invalid"'
+expect_contains "VPN: пустой ввод" "$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"input":""}' "$BASE/vpn/analyze")" '"error":"empty_input"'
+expect_contains "VPN: http-ссылка на подписку отклонена" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"url":"http://example.com/sub"}' "$BASE/vpn/fetch")" 'HTTPS'
+expect_contains "VPN: локальный адрес подписки отклонён (SSRF)" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"url":"https://127.0.0.1/sub"}' "$BASE/vpn/fetch")" '"error":"vpn_invalid"'
+expect_contains "VPN: сетевой тест" "$(curl -s -m 15 "$BASE/vpn/network-test" || true)" '"ok":true'
+expect_eq "VPN: POST /vpn/status -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$BASE/vpn/status")" "405"
+expect_eq "VPN: GET /vpn/analyze -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/vpn/analyze")" "405"
 
 echo
 echo "Итого: $PASS пройдено, $FAIL провалено"
