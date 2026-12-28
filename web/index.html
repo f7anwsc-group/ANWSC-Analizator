@@ -47,6 +47,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 6.5h4a3 3 0 0 1 3 3V14M14 20.5h-4a3 3 0 0 1-3-3V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <span>Сеть</span>
     </button>
+    <button class="tab" data-tab="integrations" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1M14 11a5 5 0 0 0-7.1 0l-2 2A5 5 0 0 0 12 20.1l1.1-1.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>API</span>
+    </button>
     <button class="tab" data-tab="history" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <span>История</span>
@@ -390,9 +394,24 @@
         </div>
       </div>
 
+    </section>
+
+    <!-- ================= ВНЕШНИЕ СЕРВИСЫ И API ================= -->
+    <section id="tab-integrations" class="panel" hidden>
+      <div class="card">
+        <div class="card-title">Проверка внешними сервисами</div>
+        <p class="muted small">Сторонние сервисы открываются отдельно и могут использовать собственные методы, ограничения и пользовательские данные. Встроенные проверки сбоев Detector404/Downdetector — во вкладке «Сайт».</p>
+        <div class="pills">
+          <a class="pill" href="https://detector404.ru/" target="_blank" rel="noopener noreferrer">Detector404.ru</a>
+          <a class="pill" href="https://downdetector.com/" target="_blank" rel="noopener noreferrer">Downdetector</a>
+          <a class="pill" href="https://2ip.io/" target="_blank" rel="noopener noreferrer">2ip.io</a>
+          <a class="pill" href="https://www.virustotal.com/gui/home/url" target="_blank" rel="noopener noreferrer">VirusTotal</a>
+        </div>
+      </div>
+
       <div class="card" id="apiCard">
-        <div class="card-title">API-подключения: 2ip.io, VirusTotal и AI</div>
-        <p class="muted small">Ключи хранятся только на этом устройстве (localStorage) и отправляются через локальный сервер ANWSC(A) напрямую выбранному провайдеру. Для работы нужен запущенный сервер ANWSC(A).</p>
+        <div class="card-title">Проверки через API: 2ip.io, VirusTotal и AI</div>
+        <p class="muted small">Ключи отправляются через локальный сервер ANWSC(A) напрямую выбранному провайдеру и не сохраняются на сервере. Чтобы не хранить ключ на устройстве, снимите галочку «Хранить ключ» — он будет очищен после запроса и не попадёт в localStorage.</p>
 
         <div class="wifi-sub">2ip.io — мой IP и провайдер</div>
         <div class="btn-row">
@@ -400,17 +419,31 @@
         </div>
         <div id="ip2Out" class="api-out"></div>
 
-        <div class="wifi-sub">VirusTotal — репутация домена, IP или URL</div>
+        <div class="wifi-sub">VirusTotal — репутация URL, домена, IP или хеша файла</div>
+        <p class="muted small">Только чтение существующего отчёта (файлы не загружаются и не сканируются). Результат — сводка стороннего сервиса, а не самостоятельное подтверждение безопасности.</p>
+        <div class="field">
+          <label for="vtKind">Тип объекта</label>
+          <select id="vtKind" class="api-select">
+            <option value="auto">Определить автоматически</option>
+            <option value="url">URL</option>
+            <option value="domain">Домен</option>
+            <option value="ip_addresses">IP-адрес</option>
+            <option value="files">SHA-256 / SHA-1 / MD5</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="vtTarget">URL, домен, IP или хеш</label>
+          <div class="input-row">
+            <input id="vtTarget" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://example.com, example.com, 1.1.1.1 или хеш">
+            <button id="vtBtn" class="primary inline" type="button">ПРОВЕРИТЬ</button>
+          </div>
+        </div>
         <div class="field">
           <label for="vtKey">API-ключ VirusTotal</label>
           <input id="vtKey" type="password" autocomplete="off" spellcheck="false" placeholder="x-apikey из личного кабинета virustotal.com">
         </div>
-        <div class="field">
-          <label for="vtTarget">Домен, IP или URL</label>
-          <div class="input-row">
-            <input id="vtTarget" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com или 1.1.1.1">
-            <button id="vtBtn" class="primary inline" type="button">ПРОВЕРИТЬ</button>
-          </div>
+        <div class="pills small-pills">
+          <label class="check-inline"><input id="vtRemember" type="checkbox" checked><span>Хранить ключ на этом устройстве</span></label>
         </div>
         <div class="btn-row">
           <button id="vtClear" class="pill small" type="button">Удалить ключ</button>
@@ -434,6 +467,9 @@
           <label for="aiKey">API-ключ</label>
           <input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
         </div>
+        <div class="pills small-pills">
+          <label class="check-inline"><input id="aiRemember" type="checkbox" checked><span>Хранить ключ и настройки на этом устройстве</span></label>
+        </div>
         <div class="btn-row">
           <button id="aiSave" class="pill small" type="button">Сохранить настройки AI</button>
         </div>
@@ -446,8 +482,9 @@
           <button id="aiScanBtn" class="pill small" type="button">AI-анализ последнего скана</button>
         </div>
         <div id="aiOut" class="api-out"></div>
-        <div class="muted small">Разрешённые хосты AI: OpenAI, DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Perplexity, Google Gemini (OpenAI-совместимый режим). Для других хостов запустите сервер с ANWSC_AI_ALLOW_ANY=1.</div>
+        <div class="muted small">Разрешённые хосты AI: OpenAI, DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Perplexity, Google Gemini (OpenAI-совместимый режим). Для других хостов запустите сервер с ANWSC_AI_ALLOW_ANY=1. Не отправляйте пароли и персональные данные; ответы модели могут содержать ошибки.</div>
       </div>
+      <p class="note">API-ключи не отправляются на сервер ANWSC(A) в открытом виде для хранения: сервер лишь транзитом передаёт их выбранному провайдеру. Запросы к VirusTotal и AI идут через локальный сервер ANWSC(A), поэтому работают в Android-приложении и при отсутствии CORS. Проверка VirusTotal не загружает файлы и не запускает сканирование.</p>
     </section>
 
     <!-- ================= ИСТОРИЯ ================= -->

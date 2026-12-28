@@ -31,6 +31,12 @@ for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js 
   code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$BASE$f")"
   expect_eq "GET $f" "$code" "200"
 done
+INDEX="$(curl -s -m 3 "$BASE/")"
+expect_contains "вкладка API в разметке" "$INDEX" 'data-tab="integrations"'
+expect_contains "секция API в разметке" "$INDEX" 'id="tab-integrations"'
+expect_contains "карточка API в разметке" "$INDEX" 'id="apiCard"'
+expect_eq "карточка API не дублируется" "$(printf '%s' "$INDEX" | grep -o 'id="apiCard"' | wc -l | tr -d ' ')" "1"
+expect_contains "выбор типа VirusTotal и хеш" "$INDEX" 'value="files"'
 HDR="$(curl -s -m 3 -D - -o /dev/null -H 'Accept-Encoding: gzip' "$BASE/")"
 expect_contains "gzip для index.html" "$HDR" "content-encoding: gzip"
 expect_contains "ETag для index.html" "$HDR" "etag:"
@@ -111,6 +117,7 @@ expect_eq "POST /ai с Origin localhost.evil -> 403" "$(curl -s -m 5 -o /dev/nul
 echo "== API: 2ip.io, VirusTotal, AI"
 expect_contains "прокси к api.2ip.io разрешён" "$(curl -s -m 20 "$BASE/proxy?url=https%3A%2F%2Fapi.2ip.io%2F" || true)" '"ip"'
 expect_contains "прокси к virustotal.com разрешён (нужен ключ)" "$(curl -s -m 20 "$BASE/proxy?url=https%3A%2F%2Fwww.virustotal.com%2Fapi%2Fv3%2Fdomains%2Fgoogle.com" || true)" 'AuthenticationRequiredError'
+expect_contains "прокси VirusTotal /files/ разрешён (нужен ключ)" "$(curl -s -m 20 "$BASE/proxy?url=https%3A%2F%2Fwww.virustotal.com%2Fapi%2Fv3%2Ffiles%2F$(printf 'a%.0s' $(seq 1 64))" || true)" 'AuthenticationRequiredError'
 expect_eq "/ai: GET -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/ai")" "405"
 expect_eq "/ai: чужой Origin -> 403" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' -d '{}' "$BASE/ai")" "403"
 expect_contains "/ai: чужой хост запрещён" "$(curl -s -m 5 -X POST -d '{"base":"https://evil.example/v1","model":"m","apiKey":"k","messages":[{"role":"user","content":"hi"}]}' "$BASE/ai")" '"error":"host_not_allowed"'

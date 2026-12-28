@@ -1,4 +1,4 @@
-const CACHE = 'nettools-v9';
+const CACHE = 'nettools-v10';
 const SHELL = ['./', './index.html', './styles.css', './sound.js', './diag.js', './cap.js', './capui.js', './net.js', './wifi.js', './wifiui.js', './outage.js', './api.js', './server.js', './wordlists/default.txt', './app.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

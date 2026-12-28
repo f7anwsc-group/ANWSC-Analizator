@@ -1082,9 +1082,13 @@ async fn main() {
         outage_cache: Mutex::new(HashMap::new()),
     });
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    let host: std::net::IpAddr = std::env::var("HOST")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(std::net::IpAddr::from([0, 0, 0, 0]));
+    let addr = SocketAddr::new(host, port);
     let listener = TcpListener::bind(addr).await.expect("bind");
-    println!("NetTools (Rust): http://localhost:{}", port);
+    println!("ANWSC(Analizator) (Rust): http://{}:{} (HOST={}, PORT={})", host, port, host, port);
     println!("API-прокси: /proxy?url=... (check-host.net, speedtest-ru.ru, detector404.ru, downdetector.com, 2ip.io, virustotal.com)");
     println!("AI: POST /ai (OpenAI-совместимые API), GET /ai/check?base=...");
     println!("Аудит: /scan (уязвимости портов), /cve, /outage (Detector404 и Downdetector), /resolve, /wifi/status, /wifi/crack");

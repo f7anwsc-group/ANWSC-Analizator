@@ -15,13 +15,6 @@
   function load(key, def) {
     try { var v = localStorage.getItem(key); return v == null ? (def || '') : v; } catch (e) { return def || ''; }
   }
-  function cleanHost(raw) {
-    var s = String(raw || '').trim();
-    if (!s) return '';
-    if (s.indexOf('://') < 0) s = 'https://' + s;
-    try { return (new URL(s).hostname || '').toLowerCase(); } catch (e) { return ''; }
-  }
-  function isIp(h) { return /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.indexOf(':') >= 0; }
   function getJson(url, opts) {
     return fetch(url, opts || {}).then(function (r) {
       return r.text().then(function (t) {
@@ -70,10 +63,64 @@
   }
 
   // ---------------- VirusTotal ----------------
-  function b64url(s) {
-    return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  function encodeUrlId(value) {
+    var bytes = new TextEncoder().encode(value);
+    var binary = '';
+    for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
-  function vtRender(target, d, raw, kind) {
+  function vtResolveKind(kind, value) {
+    if (kind && kind !== 'auto') return kind;
+    if (/^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value)) return 'files';
+    if (/^https?:\/\//i.test(value)) return 'url';
+    if (value.indexOf('://') >= 0) return 'url';
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(value) || value.indexOf(':') >= 0) return 'ip_addresses';
+    return 'domain';
+  }
+  function vtResource(kind, raw) {
+    var value = String(raw || '').trim();
+    if (!value || value.length > 2048) throw new Error('Введите значение не длиннее 2048 символов.');
+    kind = vtResolveKind(kind, value);
+    if (kind === 'url') {
+      var url;
+      try { url = new URL(value); } catch (e) { throw new Error('Введите полный корректный URL (с http:// или https://).'); }
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Поддерживаются только URL с http:// или https://.');
+      if (url.username || url.password) throw new Error('Удалите имя пользователя и пароль из URL перед отправкой.');
+      return { kind: 'url', path: 'urls/' + encodeUrlId(url.href), target: url.href };
+    }
+    if (kind === 'domain') {
+      if (/[\/?#@:]/.test(value)) throw new Error('Введите только доменное имя без пути, порта и схемы (или выберите тип «URL»).');
+      var domain;
+      try { domain = new URL('https://' + value).hostname; } catch (e) { throw new Error('Некорректное доменное имя.'); }
+      if (!domain || domain.indexOf('.') < 0 || domain.length > 253) throw new Error('Некорректное доменное имя.');
+      domain = domain.replace(/\.$/, '').toLowerCase();
+      return { kind: 'domain', path: 'domains/' + encodeURIComponent(domain), target: domain };
+    }
+    if (kind === 'ip_addresses') {
+      if (/[\/?#@]/.test(value)) throw new Error('Введите только IPv4- или IPv6-адрес.');
+      var ipUrl;
+      try { ipUrl = new URL(value.indexOf(':') >= 0 ? 'http://[' + value + ']/' : 'http://' + value + '/'); } catch (e) { throw new Error('Введите корректный IPv4- или IPv6-адрес.'); }
+      var ip = ipUrl.hostname.replace(/^\[|\]$/g, '');
+      if (ipUrl.pathname !== '/' || ipUrl.search || ipUrl.hash || ipUrl.port ||
+        (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip) && ip.indexOf(':') < 0)) {
+        throw new Error('Введите только IPv4- или IPv6-адрес.');
+      }
+      if (ip.indexOf('.') >= 0 && ip.split('.').some(function (part) { return Number(part) > 255; })) {
+        throw new Error('Некорректный IPv4-адрес.');
+      }
+      return { kind: 'ip_addresses', path: 'ip_addresses/' + encodeURIComponent(ip), target: ip };
+    }
+    if (kind === 'files') {
+      if (!/^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value)) {
+        throw new Error('Для поиска отчёта укажите MD5, SHA-1 или SHA-256 (32, 40 или 64 шестнадцатеричных символа).');
+      }
+      var hash = value.toLowerCase();
+      return { kind: 'files', path: 'files/' + hash, target: hash };
+    }
+    throw new Error('Неизвестный тип объекта.');
+  }
+  function vtRender(res, d) {
+    var target = res.target, kind = res.kind;
     var a = d && d.data && d.data.attributes || {};
     var s = a.last_analysis_stats || {};
     var stats = [
@@ -87,14 +134,16 @@
     var link = 'https://www.virustotal.com/';
     if (d && d.data && d.data.id) {
       if (kind === 'url') link = 'https://www.virustotal.com/gui/url/' + encodeURIComponent(d.data.id);
-      else if (kind === 'ip') link = 'https://www.virustotal.com/gui/ip-address/' + encodeURIComponent(target);
+      else if (kind === 'ip_addresses') link = 'https://www.virustotal.com/gui/ip-address/' + encodeURIComponent(target);
+      else if (kind === 'files') link = 'https://www.virustotal.com/gui/file/' + encodeURIComponent(target) + '/details';
       else link = 'https://www.virustotal.com/gui/domain/' + encodeURIComponent(target);
     }
-    var html = '<div class="vt-head"><b>' + esc(target) + '</b> <span class="chip ' + (s.malicious ? 'bad' : s.suspicious ? 'warn' : 'ok') + '">' +
-      (s.malicious ? 'вредоносный' : s.suspicious ? 'подозрительный' : s.harmless || s.undetected ? 'чисто' : 'нет данных') + '</span></div>' +
-      '<div class="check-stats mini vt-stats">' + stats.map(function (x) {
+    var hasStats = stats.length > 0;
+    var verdict = s.malicious ? 'вредоносный' : s.suspicious ? 'подозрительный' : (s.harmless || s.undetected) ? 'чисто' : 'нет данных';
+    var html = '<div class="vt-head"><b>' + esc(target) + '</b> <span class="chip ' + (s.malicious ? 'bad' : s.suspicious ? 'warn' : 'ok') + '">' + verdict + '</span></div>' +
+      (hasStats ? '<div class="check-stats mini vt-stats">' + stats.map(function (x) {
         return '<div class="stat ' + x[2] + '"><b>' + esc(s[x[0]]) + '</b>' + esc(x[1]) + '</div>';
-      }).join('') + '</div>';
+      }).join('') + '</div>' : '<div class="muted small">В отчёте пока нет результатов анализа.</div>');
     var meta = [];
     if (a.reputation != null) meta.push('репутация: ' + a.reputation);
     if (a.last_analysis_date) meta.push('последний анализ: ' + new Date(a.last_analysis_date * 1000).toLocaleString('ru-RU'));
@@ -104,39 +153,47 @@
     if (a.owner && a.owner !== '') meta.push('владелец: ' + a.owner);
     if (a.network && a.network !== '') meta.push('сеть: ' + a.network);
     if (a.as_owner && a.as_owner !== '') meta.push('AS: ' + a.as_owner);
+    if (a.meaningful_name) meta.push('имя: ' + a.meaningful_name);
+    if (a.type_description) meta.push('тип: ' + a.type_description);
+    if (a.size != null) meta.push('размер: ' + a.size + ' байт');
     if (meta.length) html += '<div class="muted small vt-meta">' + esc(meta.join(' · ')) + '</div>';
     html += '<div class="outage-links"><a class="pill small" target="_blank" rel="noopener" href="' + esc(link) + '">Открыть отчёт VirusTotal</a></div>';
     return html;
   }
   function vtCheck() {
-    var out = $('#vtOut'), btn = $('#vtBtn'), keyEl = $('#vtKey'), tEl = $('#vtTarget');
+    var out = $('#vtOut'), btn = $('#vtBtn'), keyEl = $('#vtKey'), tEl = $('#vtTarget'), kindEl = $('#vtKind');
     if (!out || !btn) return;
+    var rememberEl = $('#vtRemember');
+    var remember = !rememberEl || rememberEl.checked;
     var key = (keyEl && keyEl.value || '').trim();
-    store('anwsc.vt.key', key);
-    if (!key) { out.innerHTML = '<div class="muted small">Укажите API-ключ VirusTotal (бесплатный ключ выдаётся в личном кабинете virustotal.com).</div>'; return; }
-    var raw = (tEl && tEl.value || '').trim();
-    var host = cleanHost(raw);
-    if (!host) { out.innerHTML = '<div class="muted small">Укажите домен, IP или URL.</div>'; return; }
-    var path, kind;
-    if (raw.indexOf('://') >= 0) { kind = 'url'; path = 'urls/' + b64url(raw); }
-    else if (isIp(host)) { kind = 'ip'; path = 'ip_addresses/' + encodeURIComponent(host); }
-    else { kind = 'domain'; path = 'domains/' + encodeURIComponent(host); }
+    if (remember) store('anwsc.vt.key', key); else store('anwsc.vt.key', '');
+    var res;
+    try {
+      res = vtResource(kindEl ? kindEl.value : 'auto', tEl && tEl.value);
+      if (!key) throw new Error('Укажите API-ключ VirusTotal (бесплатный ключ выдаётся в личном кабинете virustotal.com).');
+    } catch (e) {
+      out.innerHTML = '<div class="muted small">VirusTotal: ' + esc(e.message) + '</div>';
+      return;
+    }
     btn.disabled = true;
-    out.innerHTML = '<div class="muted small">Запрос к VirusTotal API v3…</div>';
-    getJson('/proxy?url=' + encodeURIComponent('https://www.virustotal.com/api/v3/' + path), { headers: { 'x-apikey': key }, cache: 'no-store' }).then(function (res) {
-      var d = res.d || {};
-      if (!res.ok || d.error) {
-        var msg = errMsg(res, 'HTTP ' + res.status);
-        if (res.status === 401) msg = 'ключ не принят (401): проверьте API-ключ VirusTotal';
-        if (res.status === 404) msg = 'объект не найден в базе VirusTotal (404)';
-        if (res.status === 429) msg = 'превышен лимит запросов бесплатного ключа (429), повторите позже';
+    out.innerHTML = '<div class="muted small">Запрос к VirusTotal API v3 (' + esc(res.kind === 'ip_addresses' ? 'IP' : res.kind) + ')…</div>';
+    getJson('/proxy?url=' + encodeURIComponent('https://www.virustotal.com/api/v3/' + res.path), { headers: { 'x-apikey': key }, cache: 'no-store' }).then(function (r) {
+      var d = r.d || {};
+      if (!r.ok || d.error) {
+        var msg = errMsg(r, 'HTTP ' + r.status);
+        if (r.status === 401) msg = 'ключ не принят (401): проверьте API-ключ VirusTotal';
+        if (r.status === 404) msg = 'объект не найден в базе VirusTotal (404). Сначала проверьте его на сайте VirusTotal.';
+        if (r.status === 429) msg = 'превышен лимит запросов бесплатного ключа (429), повторите позже';
         out.innerHTML = '<div class="muted small">VirusTotal: ' + esc(msg) + '</div>';
         return;
       }
-      out.innerHTML = vtRender(host, d, raw, kind);
+      out.innerHTML = vtRender(res, d);
     }).catch(function (e) {
       out.innerHTML = '<div class="muted small">Нет связи с сервером ANWSC(A): ' + esc(e && e.message ? e.message : 'сеть') + '</div>';
-    }).then(function () { btn.disabled = false; });
+    }).then(function () {
+      btn.disabled = false;
+      if (!remember && keyEl) keyEl.value = '';
+    });
   }
 
   // ---------------- AI (OpenAI-совместимые API) ----------------
@@ -158,12 +215,26 @@
     if (baseEl && (!keepFields || !baseEl.value.trim())) baseEl.value = p.base;
     if (modelEl && (!keepFields || !modelEl.value.trim())) modelEl.value = p.model;
   }
+  function aiRememberOn() {
+    var el = $('#aiRemember');
+    return !el || el.checked;
+  }
   function saveAi() {
-    store('anwsc.ai.provider', $('#aiPreset') ? $('#aiPreset').value : '');
-    store('anwsc.ai.base', $('#aiBase') ? $('#aiBase').value.trim() : '');
-    store('anwsc.ai.model', $('#aiModel') ? $('#aiModel').value.trim() : '');
-    store('anwsc.ai.key', $('#aiKey') ? $('#aiKey').value.trim() : '');
-    toast('Настройки AI сохранены на устройстве');
+    if (aiRememberOn()) {
+      store('anwsc.ai.remember', '1');
+      store('anwsc.ai.provider', $('#aiPreset') ? $('#aiPreset').value : '');
+      store('anwsc.ai.base', $('#aiBase') ? $('#aiBase').value.trim() : '');
+      store('anwsc.ai.model', $('#aiModel') ? $('#aiModel').value.trim() : '');
+      store('anwsc.ai.key', $('#aiKey') ? $('#aiKey').value.trim() : '');
+      toast('Настройки AI сохранены на устройстве');
+    } else {
+      store('anwsc.ai.remember', '0');
+      store('anwsc.ai.provider', '');
+      store('anwsc.ai.base', '');
+      store('anwsc.ai.model', '');
+      store('anwsc.ai.key', '');
+      toast('Настройки AI не сохранены; ключ будет очищен после запроса');
+    }
   }
   function aiConfig() {
     return {
@@ -199,9 +270,10 @@
     var out = $('#aiOut'), btn = $('#aiBtn'), sbtn = $('#aiScanBtn');
     if (!out) return;
     var cfg = aiConfig();
+    if (!aiRememberOn()) store('anwsc.ai.key', '');
     if (!cfg.base) { out.innerHTML = '<div class="muted small">Укажите базовый URL API (например, https://api.openai.com/v1).</div>'; return; }
     if (!cfg.model) { out.innerHTML = '<div class="muted small">Укажите модель (например, gpt-4o-mini).</div>'; return; }
-    if (!cfg.apiKey) { out.innerHTML = '<div class="muted small">Укажите API-ключ выбранного провайдера. Ключ хранится только на этом устройстве.</div>'; return; }
+    if (!cfg.apiKey) { out.innerHTML = '<div class="muted small">Укажите API-ключ выбранного провайдера. Ключ передаётся только выбранному провайдеру через локальный сервер.</div>'; return; }
     if (!/^https:\/\//i.test(cfg.base)) { out.innerHTML = '<div class="muted small">Базовый URL должен начинаться с https://.</div>'; return; }
     var q = questionOverride != null ? questionOverride : ($('#aiPrompt') ? $('#aiPrompt').value.trim() : '');
     var ctx = useScanContext || !q ? scanContext() : '';
@@ -240,12 +312,27 @@
         '<div class="muted small ai-meta">Модель: ' + esc(d.model || cfg.model) + (d.usage ? ' · токены: ' + (d.usage.total_tokens || '—') : '') + '</div>';
     }).catch(function (e) {
       out.innerHTML = '<div class="muted small">Нет связи с сервером ANWSC(A): ' + esc(e && e.message ? e.message : 'сеть') + '</div>';
-    }).then(function () { if (btn) btn.disabled = false; if (sbtn) sbtn.disabled = false; });
+    }).then(function () {
+      if (btn) btn.disabled = false;
+      if (sbtn) sbtn.disabled = false;
+      if (!aiRememberOn() && $('#aiKey')) $('#aiKey').value = '';
+    });
   }
 
   function init() {
     if ($('#ip2Btn')) $('#ip2Btn').addEventListener('click', check2ip);
     if ($('#vtKey')) $('#vtKey').value = load('anwsc.vt.key', '');
+    if ($('#vtRemember')) $('#vtRemember').checked = load('anwsc.vt.remember', '1') !== '0';
+    if ($('#vtRemember')) $('#vtRemember').addEventListener('change', function () { store('anwsc.vt.remember', $('#vtRemember').checked ? '1' : '0'); if (!$('#vtRemember').checked) { store('anwsc.vt.key', ''); } });
+    if ($('#vtKind')) $('#vtKind').addEventListener('change', function () {
+      var t = $('#vtTarget'); if (!t) return;
+      var k = $('#vtKind').value;
+      if (k === 'url') t.placeholder = 'https://example.com/path';
+      else if (k === 'domain') t.placeholder = 'example.com';
+      else if (k === 'ip_addresses') t.placeholder = '1.1.1.1 или 2001:4860:4860::8888';
+      else if (k === 'files') t.placeholder = 'MD5, SHA-1 или SHA-256 файла';
+      else t.placeholder = 'https://example.com, example.com, 1.1.1.1 или хеш';
+    });
     if ($('#vtBtn')) $('#vtBtn').addEventListener('click', vtCheck);
     var vtT = $('#vtTarget');
     if (vtT) vtT.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); vtCheck(); } });
@@ -255,13 +342,16 @@
       Object.keys(PRESETS).forEach(function (k) {
         var o = document.createElement('option'); o.value = k; o.textContent = PRESETS[k].name; preset.appendChild(o);
       });
+      var aiRemember = load('anwsc.ai.remember', '1') !== '0';
+      if ($('#aiRemember')) $('#aiRemember').checked = aiRemember;
       var savedProv = load('anwsc.ai.provider', 'openai');
       preset.value = PRESETS[savedProv] ? savedProv : 'openai';
       if ($('#aiBase')) $('#aiBase').value = load('anwsc.ai.base', PRESETS[preset.value].base);
       if ($('#aiModel')) $('#aiModel').value = load('anwsc.ai.model', PRESETS[preset.value].model);
-      if ($('#aiKey')) $('#aiKey').value = load('anwsc.ai.key', '');
+      if ($('#aiKey')) $('#aiKey').value = aiRemember ? load('anwsc.ai.key', '') : '';
       preset.addEventListener('change', function () { applyPreset(preset.value, false); });
     }
+    if ($('#aiRemember')) $('#aiRemember').addEventListener('change', function () { if (!$('#aiRemember').checked) { store('anwsc.ai.key', ''); store('anwsc.ai.remember', '0'); } else { store('anwsc.ai.remember', '1'); } });
     if ($('#aiSave')) $('#aiSave').addEventListener('click', saveAi);
     if ($('#aiBtn')) $('#aiBtn').addEventListener('click', function () { askAi(false); });
     if ($('#aiScanBtn')) $('#aiScanBtn').addEventListener('click', function () { askAi(true, ''); });
