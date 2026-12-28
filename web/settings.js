@@ -4,7 +4,7 @@
   'use strict';
   var KEY = 'anwsc.settings.v1';
   var DEFAULTS = { theme: 'auto', accent: 'emerald', compact: false, motion: true, defaultTab: 'speed', errorCapture: true };
-  var TABS = { speed: 'Скорость', check: 'Хост', diag: 'Диагностика', site: 'Сайт', net: 'Сеть', integrations: 'API', history: 'История', settings: 'Настройки' };
+  var TABS = { speed: 'Скорость', check: 'Хост', diag: 'Диагностика', site: 'Сайт', net: 'Сеть', integrations: 'API', history: 'История' };
   var ACCENTS = { emerald: 'Изумрудный', cyan: 'Лазурный', violet: 'Фиолетовый', amber: 'Янтарный', rose: 'Розовый' };
   var settings = {};
   var lastCheck = null;
@@ -59,7 +59,11 @@
     root.dataset.motion = settings.motion ? 'on' : 'off';
     try { localStorage.setItem('nettools_theme', theme); } catch (e) {}
     var btn = $('themeBtn');
-    if (btn) btn.textContent = theme === 'light' ? 'Тёмная тема' : 'Светлая тема';
+    if (btn) {
+      btn.textContent = theme === 'light' ? '☾' : '☀';
+      btn.setAttribute('aria-label', theme === 'light' ? 'Включить тёмную тему' : 'Включить светлую тему');
+      btn.setAttribute('title', theme === 'light' ? 'Тёмная тема' : 'Светлая тема');
+    }
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'light' ? '#eef2f7' : '#071426');
   }
@@ -155,7 +159,7 @@
     var cv = document.createElement('canvas');
     add(!!(cv && cv.getContext && cv.getContext('2d')), 'Графики Canvas', cv && cv.getContext && cv.getContext('2d') ? '2D-контекст доступен' : 'графики не будут отображаться');
     add(!!(window.crypto && window.crypto.subtle), 'WebCrypto', window.crypto && window.crypto.subtle ? 'доступен (Wi-Fi-подбор WPA2)' : 'недоступен в этом окружении', window.crypto && window.crypto.subtle ? 'ok' : 'warn');
-    var mods = [['NetTools', 'ядро'], ['NetToolsCap', 'захват трафика'], ['NetToolsNet', 'сканер портов'], ['NetToolsApi', 'API и AI'], ['NetToolsErrors', 'анализатор ошибок'], ['NetToolsSettings', 'настройки']];
+    var mods = [['NetTools', 'ядро'], ['NetToolsCap', 'захват трафика'], ['NetToolsNet', 'сканер портов'], ['NetToolsApi', 'API и AI'], ['NetToolsErrors', 'анализатор ошибок'], ['NetToolsSettings', 'настройки'], ['NetToolsApp', 'интерфейс']];
     var missing = mods.filter(function (m) { return !window[m[0]]; }).map(function (m) { return m[1]; });
     add(missing.length === 0, 'Модули приложения', missing.length ? 'не загружены: ' + missing.join(', ') : 'все модули на месте (' + mods.length + ')');
     var errs = window.NetToolsErrors ? window.NetToolsErrors.analyze().summary : { errors: 0, warnings: 0 };

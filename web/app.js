@@ -196,7 +196,9 @@
   var themeBtn = $('#themeBtn');
   function applyTheme(theme) {
     document.documentElement.dataset.theme = theme;
-    themeBtn.textContent = theme === 'light' ? 'Тёмная тема' : 'Светлая тема';
+    themeBtn.textContent = theme === 'light' ? '☾' : '☀';
+    themeBtn.setAttribute('aria-label', theme === 'light' ? 'Включить тёмную тему' : 'Включить светлую тему');
+    themeBtn.setAttribute('title', theme === 'light' ? 'Тёмная тема' : 'Светлая тема');
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'light' ? '#eef2f7' : '#071426');
     try { localStorage.setItem('nettools_theme', theme); } catch (e) {}
@@ -213,11 +215,34 @@
   });
 
   // ---------------- tabs ----------------
+  var lastTab = 'speed';
+  var settingsBtn = $('#settingsBtn');
   function showTab(name) {
-    $$('.tab').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
-    $$('.panel').forEach(function (p) { p.hidden = p.id !== 'tab-' + name; });
+    if (!name) name = 'speed';
+    if (name !== 'settings') lastTab = name;
+    var tabs = $$('.tab');
+    if (!tabs.length) tabs = ['speed', 'check', 'diag', 'site', 'net', 'integrations', 'history'].map(function (n) {
+      var el = document.querySelector('.tab[data-tab="' + n + '"]');
+      return el || { dataset: { tab: n }, classList: { toggle: function () {} } };
+    });
+    tabs.forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
+    var panels = $$('.panel');
+    if (!panels.length) {
+      ['speed', 'check', 'diag', 'site', 'net', 'integrations', 'history', 'settings'].forEach(function (n) {
+        var el = null;
+        try { el = document.getElementById('tab-' + n); } catch (e) {}
+        if (el) el.hidden = n !== name;
+      });
+    } else {
+      panels.forEach(function (p) { p.hidden = p.id !== 'tab-' + name; });
+    }
+    if (settingsBtn) {
+      settingsBtn.classList.toggle('active', name === 'settings');
+      settingsBtn.setAttribute('aria-pressed', name === 'settings' ? 'true' : 'false');
+    }
     if (name === 'history') renderHistory();
     if (name === 'settings' && window.NetToolsSettings && window.NetToolsSettings.refresh) window.NetToolsSettings.refresh();
+    if (name === 'speed') { try { drawGraph(graphState.series, graphState.avg, graphState.variable); } catch (e) {} }
     try { document.dispatchEvent(new CustomEvent('anwsc:tab', { detail: { name: name } })); } catch (e) {}
     if (name === 'net') {
       if (window.NetToolsCap && window.NetToolsCap.refresh) window.NetToolsCap.refresh();
@@ -226,6 +251,11 @@
     }
   }
   $$('.tab').forEach(function (b) { b.addEventListener('click', function () { showTab(b.dataset.tab); }); });
+  if (settingsBtn) settingsBtn.addEventListener('click', function () {
+    showTab(document.getElementById('tab-settings') && !document.getElementById('tab-settings').hidden ? lastTab : 'settings');
+  });
+  var settingsBack = $('#settingsBack');
+  if (settingsBack) settingsBack.addEventListener('click', function () { showTab(lastTab || 'speed'); });
 
   function copyText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -292,42 +322,91 @@
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
-    var padL = 30, padR = 10, padT = 12, padB = 24;
+    var padL = 38, padR = 14, padT = 14, padB = 24;
     var plotW = cssW - padL - padR, plotH = cssH - padT - padB;
     var dl = speeds.map(function (e) { return Math.max(0, Number(e.download) || 0); });
     var ul = speeds.map(function (e) { return Math.max(0, Number(e.upload) || 0); });
     var pg = speeds.map(function (e) { return Math.max(0, Number(e.ping) || 0); });
-    var maxSpeed = Math.max.apply(null, dl.concat(ul).concat([1])) * 1.12;
-    var maxPing = Math.max.apply(null, pg.concat([1])) * 1.2;
-    ctx.strokeStyle = cssVar('--stroke'); ctx.lineWidth = 1; ctx.fillStyle = cssVar('--muted'); ctx.font = '10px sans-serif';
+    var maxSpeed = nicerMax(Math.max.apply(null, dl.concat(ul).concat([1])) * 1.12);
+    var maxPing = Math.max.apply(null, pg.concat([1])) * 1.25;
+    var muted = cssVar('--muted'), stroke = cssVar('--stroke');
+    ctx.lineWidth = 1; ctx.font = '9.5px sans-serif';
     var i;
-    for (i = 0; i <= 3; i++) {
-      var gy = padT + plotH * i / 3;
-      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(cssW - padR, gy); ctx.stroke();
-      ctx.textAlign = 'right';
-      ctx.fillText((maxSpeed * (3 - i) / 3).toFixed(maxSpeed >= 100 ? 0 : 1), padL - 4, gy + 3);
+    for (i = 0; i <= 4; i++) {
+      var gy = padT + plotH * i / 4;
+      ctx.beginPath();
+      ctx.strokeStyle = i === 4 ? stroke : 'rgba(128,150,180,.18)';
+      ctx.moveTo(padL, gy); ctx.lineTo(cssW - padR, gy); ctx.stroke();
+      ctx.fillStyle = muted; ctx.textAlign = 'right';
+      var lv = maxSpeed * (4 - i) / 4;
+      ctx.fillText(lv >= 100 ? lv.toFixed(0) : lv >= 10 ? lv.toFixed(0) : lv.toFixed(1), padL - 5, gy + 3);
     }
+    ctx.textAlign = 'left'; ctx.fillStyle = muted;
+    ctx.fillText('Мбит/с', 4, 10);
     function xAt(idx) { return speeds.length === 1 ? padL + plotW / 2 : padL + plotW * idx / (speeds.length - 1); }
     function yAt(v, max) { return padT + plotH - plotH * Math.max(0, Math.min(1, v / max)); }
-    function line(data, color, max, dashed) {
+    function trace(data, max) {
       ctx.beginPath();
+      if (data.length === 1) { ctx.moveTo(xAt(0), yAt(data[0], max)); ctx.lineTo(xAt(0), yAt(data[0], max)); return; }
+      ctx.moveTo(xAt(0), yAt(data[0], max));
+      for (var k = 1; k < data.length - 1; k++) {
+        var mx = (xAt(k) + xAt(k + 1)) / 2;
+        var my = (yAt(data[k], max) + yAt(data[k + 1], max)) / 2;
+        ctx.quadraticCurveTo(xAt(k), yAt(data[k], max), mx, my);
+      }
+      ctx.lineTo(xAt(data.length - 1), yAt(data[data.length - 1], max));
+    }
+    // полупрозрачная заливка под загрузкой
+    if (dl.length > 1) {
+      trace(dl, maxSpeed);
+      ctx.lineTo(xAt(dl.length - 1), padT + plotH);
+      ctx.lineTo(xAt(0), padT + plotH);
+      ctx.closePath();
+      var grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      var dlCol = cssVar('--dl');
+      grad.addColorStop(0, hexToRgba(dlCol, 0.26));
+      grad.addColorStop(1, hexToRgba(dlCol, 0.02));
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+    function line(data, color, max, dashed, glow) {
+      trace(data, max);
       ctx.setLineDash(dashed ? [5, 4] : []);
-      ctx.strokeStyle = color; ctx.lineWidth = dashed ? 1.6 : 2.2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      data.forEach(function (v, idx) { if (idx === 0) ctx.moveTo(xAt(idx), yAt(v, max)); else ctx.lineTo(xAt(idx), yAt(v, max)); });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = dashed ? 1.6 : 2.4;
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      if (glow) { ctx.shadowColor = hexToRgba(color, 0.5); ctx.shadowBlur = 6; }
       ctx.stroke();
+      ctx.shadowBlur = 0;
       ctx.setLineDash([]);
       ctx.fillStyle = color;
-      data.forEach(function (v, idx) { ctx.beginPath(); ctx.arc(xAt(idx), yAt(v, max), speeds.length > 8 ? 2.4 : 3.2, 0, Math.PI * 2); ctx.fill(); });
+      data.forEach(function (v, idx) {
+        ctx.beginPath();
+        ctx.arc(xAt(idx), yAt(v, max), speeds.length > 8 ? 2.4 : 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
     }
-    line(dl, cssVar('--dl'), maxSpeed, false);
-    line(ul, cssVar('--ul'), maxSpeed, false);
-    line(pg, cssVar('--ping'), maxPing, true);
-    ctx.fillStyle = cssVar('--muted'); ctx.textAlign = 'center';
+    line(pg, cssVar('--ping'), maxPing, true, false);
+    line(ul, cssVar('--ul'), maxSpeed, false, false);
+    line(dl, cssVar('--dl'), maxSpeed, false, true);
+    // подписи последних значений у правого края
+    function lastLabel(data, color, max, dy) {
+      if (!data.length) return;
+      var v = data[data.length - 1];
+      var lx = xAt(data.length - 1), ly = yAt(v, max) + dy;
+      ctx.font = '700 10px sans-serif';
+      ctx.fillStyle = color;
+      ctx.textAlign = 'right';
+      ctx.fillText('↓ ' + fmtSpeed(v), Math.max(padL + 30, lx - 5), Math.max(padT + 10, Math.min(padT + plotH - 2, ly)));
+    }
+    lastLabel(dl, cssVar('--dl'), maxSpeed, -6);
+    lastLabel(ul, cssVar('--ul'), maxSpeed, 11);
+    ctx.fillStyle = muted; ctx.font = '9.5px sans-serif'; ctx.textAlign = 'center';
     var step = Math.max(1, Math.ceil(speeds.length / 6));
     speeds.forEach(function (e, idx) {
       if (idx % step !== 0 && idx !== speeds.length - 1) return;
       var d = new Date(e.time);
-      ctx.fillText(pad2(d.getHours()) + ':' + pad2(d.getMinutes()), xAt(idx), cssH - 7);
+      ctx.fillText(pad2(d.getHours()) + ':' + pad2(d.getMinutes()), xAt(idx), cssH - 6);
     });
   }
   function renderHistory() {
@@ -339,8 +418,9 @@
     if (!list.length) { box.innerHTML = ''; return; }
     box.innerHTML = list.map(function (e, idx) {
       if (e.kind === 'speed') {
-        var title = 'Скорость · ' + fmtSpeed(e.download) + ' / ' + fmtSpeed(e.upload) + ' Мбит/с';
+        var title = (e.service === 'speedtest.net' ? 'speedtest.net · ' : 'Скорость · ') + fmtSpeed(e.download) + ' / ' + fmtSpeed(e.upload) + ' Мбит/с';
         var meta = esc(fmtTime(e.time)) + ' · пинг ' + fmtMs(e.ping) + ' мс' +
+          (e.server ? ' · ' + esc(e.server) : '') +
           (e.isp ? ' · ' + esc(e.isp) : '') + (e.city ? ' · ' + esc(e.city) : '');
         var sbadge = e.letter ? '<span class="chip ' + statusClass(e.cls) + '">' + esc(e.letter) + '</span>' : '';
         return '<div class="card hist"><div class="hist-top"><div class="hist-title">' + esc(title) +
@@ -520,14 +600,32 @@
   }
 
   var graphState = { series: [], avg: 0, variable: '--dl' };
+  var graphPulse = 0;
+  function startGraphPulse() {
+    if (graphPulse) return;
+    graphPulse = setInterval(function () {
+      if (graphState.series.length >= 2) drawGraph(graphState.series, graphState.avg, graphState.variable);
+    }, 140);
+  }
+  function stopGraphPulse() {
+    if (graphPulse) { clearInterval(graphPulse); graphPulse = 0; }
+  }
+  function nicerMax(v) {
+    if (!(v > 0)) return 10;
+    var p = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
+    var n = v / p;
+    var m = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
+    return m * p;
+  }
   function drawGraph(series, avg, variable) {
     graphState.series = series || [];
     graphState.avg = avg || 0;
     graphState.variable = variable || '--dl';
     var cv = $('#speedGraph');
+    if (!cv || !cv.getContext) return;
     var dpr = window.devicePixelRatio || 1;
     var w = cv.clientWidth || 320;
-    var h = 110;
+    var h = 124;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
       cv.width = Math.round(w * dpr);
       cv.height = Math.round(h * dpr);
@@ -537,55 +635,138 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     var col = cssVar(graphState.variable);
+    var accent = cssVar('--accent');
+    var muted = cssVar('--muted');
+    var stroke = cssVar('--stroke');
     var data = graphState.series.slice(-140).filter(function (v) { return isFinite(v) && v >= 0; });
-    var pad = 8;
-    if (data.length < 2) {
-      ctx.strokeStyle = cssVar('--stroke');
-      ctx.lineWidth = 1;
+    var padL = 42, padR = 12, padT = 14, padB = 20;
+    var plotW = w - padL - padR, plotH = h - padT - padB;
+    var peak = data.length ? Math.max.apply(null, data.concat([avg || 0])) : (avg || 0);
+    var max = nicerMax(Math.max(peak * 1.18, 5));
+
+    // сетка и подписи оси Y
+    ctx.font = '9.5px sans-serif';
+    ctx.lineWidth = 1;
+    for (var g = 0; g <= 4; g++) {
+      var gy = padT + plotH * g / 4;
       ctx.beginPath();
-      ctx.moveTo(pad, h - pad);
-      ctx.lineTo(w - pad, h - pad);
+      ctx.strokeStyle = g === 4 ? stroke : 'rgba(128,150,180,.18)';
+      ctx.moveTo(padL, gy);
+      ctx.lineTo(w - padR, gy);
       ctx.stroke();
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'right';
+      var lv = max * (4 - g) / 4;
+      ctx.fillText(lv >= 100 ? lv.toFixed(0) : lv >= 10 ? lv.toFixed(0) : lv.toFixed(1), padL - 5, gy + 3);
+    }
+    // водяной знак единицы измерения
+    ctx.textAlign = 'left';
+    ctx.fillStyle = muted;
+    ctx.fillText('Мбит/с', 5, 10);
+
+    if (data.length < 2) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = muted;
+      ctx.font = '11px sans-serif';
+      ctx.fillText('Живой график появится с первыми отсчётами…', padL + plotW / 2, padT + plotH / 2 + 4);
       return;
     }
-    var max = Math.max.apply(null, data.concat([avg * 1.15, 1])) * 1.12;
-    var x = function (i) { return pad + (w - 2 * pad) * i / (data.length - 1); };
-    var y = function (v) { return h - pad - (h - 2 * pad) * Math.max(0, Math.min(1, v / max)); };
 
-    ctx.beginPath();
-    ctx.moveTo(x(0), y(data[0]));
-    for (var i = 1; i < data.length; i++) ctx.lineTo(x(i), y(data[i]));
-    ctx.lineTo(x(data.length - 1), h - pad);
-    ctx.lineTo(x(0), h - pad);
+    var x = function (i) { return padL + plotW * i / (data.length - 1); };
+    var y = function (v) { return padT + plotH - plotH * Math.max(0, Math.min(1, v / max)); };
+
+    // плавная кривая (квадратичные сегменты через середины)
+    function tracePath() {
+      ctx.beginPath();
+      ctx.moveTo(x(0), y(data[0]));
+      for (var k = 1; k < data.length - 1; k++) {
+        var mx = (x(k) + x(k + 1)) / 2;
+        var my = (y(data[k]) + y(data[k + 1])) / 2;
+        ctx.quadraticCurveTo(x(k), y(data[k]), mx, my);
+      }
+      ctx.lineTo(x(data.length - 1), y(data[data.length - 1]));
+    }
+
+    // заливка под кривой
+    tracePath();
+    ctx.lineTo(x(data.length - 1), padT + plotH);
+    ctx.lineTo(x(0), padT + plotH);
     ctx.closePath();
-    var grad = ctx.createLinearGradient(0, pad, 0, h - pad);
-    grad.addColorStop(0, hexToRgba(col, 0.30));
-    grad.addColorStop(1, hexToRgba(col, 0.02));
+    var grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    grad.addColorStop(0, hexToRgba(col, 0.34));
+    grad.addColorStop(0.65, hexToRgba(col, 0.10));
+    grad.addColorStop(1, hexToRgba(col, 0.01));
     ctx.fillStyle = grad;
     ctx.fill();
 
-    ctx.beginPath();
-    ctx.moveTo(x(0), y(data[0]));
-    for (var j = 1; j < data.length; j++) ctx.lineTo(x(j), y(data[j]));
+    // линия с лёгким свечением
+    tracePath();
+    ctx.save();
     ctx.strokeStyle = col;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.4;
     ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.shadowColor = hexToRgba(col, 0.55);
+    ctx.shadowBlur = 7;
     ctx.stroke();
+    ctx.restore();
 
+    // горизонталь среднего
     if (avg > 0) {
       ctx.beginPath();
       ctx.setLineDash([4, 4]);
-      ctx.moveTo(pad, y(avg));
-      ctx.lineTo(w - pad, y(avg));
-      ctx.strokeStyle = hexToRgba(col, 0.55);
+      ctx.moveTo(padL, y(avg));
+      ctx.lineTo(w - padR, y(avg));
+      ctx.strokeStyle = hexToRgba(col, 0.6);
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = cssVar('--muted');
-      ctx.font = '10px sans-serif';
+      ctx.fillStyle = muted;
+      ctx.font = '9.5px sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('среднее ' + fmtSpeed(avg) + ' Мбит/с', w - pad - 2, y(avg) - 4);
+      ctx.fillText('среднее ' + fmtSpeed(avg) + ' Мбит/с', w - padR - 2, y(avg) - 4);
     }
+
+    // подписи оси X: секунды
+    ctx.fillStyle = muted;
+    ctx.font = '9.5px sans-serif';
+    ctx.textAlign = 'center';
+    var n = data.length;
+    var secStep = Math.max(1, Math.ceil((n - 1) / 5));
+    for (var si = 0; si < n; si += secStep) {
+      ctx.fillText((si + 1) + 'с', x(si), h - 6);
+    }
+    if ((n - 1) % secStep !== 0) ctx.fillText(n + 'с', x(n - 1), h - 6);
+
+    // живая точка на конце кривой с пульсацией
+    var lx = x(data.length - 1), ly = y(data[data.length - 1]);
+    var pulse = 0.5 + 0.5 * Math.sin(Date.now() / 160);
+    ctx.beginPath();
+    ctx.arc(lx, ly, 6 + pulse * 4, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(col, 0.16 + pulse * 0.14);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(lx, ly, 3.4, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // текущее значение рядом с точкой
+    var lastVal = data[data.length - 1];
+    var lbl = fmtSpeed(lastVal);
+    ctx.font = '700 10.5px sans-serif';
+    var tw = ctx.measureText(lbl).width + 12;
+    var bx = Math.max(padL + 2, Math.min(w - padR - tw, lx - tw / 2));
+    var by = Math.max(padT + 2, ly - 23);
+    ctx.fillStyle = hexToRgba(col, 0.18);
+    ctx.fillRect(bx, by, tw, 17);
+    ctx.strokeStyle = hexToRgba(col, 0.55);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + 0.5, by + 0.5, tw - 1, 16);
+    ctx.fillStyle = col;
+    ctx.textAlign = 'center';
+    ctx.fillText(lbl, bx + tw / 2, by + 12);
   }
 
   var speedState = { running: false, gen: 0, ipInfo: null, server: null };
@@ -878,6 +1059,9 @@
   }
 
   function resetSpeedMetrics() {
+    var gt0 = $('#graphTitle'), gh0 = $('#graphHint');
+    if (gt0) gt0.textContent = 'Скорость по секундам';
+    if (gh0) gh0.textContent = '4 потока загрузки · 3 потока отдачи';
     $('#mPing').textContent = '—';
     $('#mJitter').textContent = '—';
     $('#mDown').textContent = '—';
@@ -895,12 +1079,18 @@
     el.className = 'status' + (cls ? ' ' + cls : '');
   }
 
+  function resetSpeedButtons() {
+    var b = $('#speedBtn'), o = $('#speedBtnOokla');
+    if (b) { b.textContent = 'НАЧАТЬ ТЕСТ'; b.classList.remove('stop'); b.disabled = false; }
+    if (o) { o.textContent = 'ТЕСТ SPEEDTEST.NET'; o.classList.remove('stop'); o.disabled = false; }
+  }
   function stopSpeedTest() {
     if (!speedState.running) return;
     speedState.gen++;
     speedState.running = false;
-    $('#speedBtn').textContent = 'НАЧАТЬ ТЕСТ';
-    $('#speedBtn').classList.remove('stop');
+    speedState.mode = '';
+    stopGraphPulse();
+    resetSpeedButtons();
     soundStop();
     resetGauge();
     setSpeedSummary('Тест остановлен.', '');
@@ -910,8 +1100,15 @@
     if (speedState.running) return;
     var gen = ++speedState.gen;
     speedState.running = true;
+    speedState.mode = 'ru';
     $('#speedBtn').textContent = 'ОСТАНОВИТЬ';
     $('#speedBtn').classList.add('stop');
+    var ooklaBtn = $('#speedBtnOokla');
+    if (ooklaBtn) ooklaBtn.disabled = true;
+    var gt = $('#graphTitle'), gh = $('#graphHint');
+    if (gt) gt.textContent = 'Скорость по секундам · speedtest-ru.ru';
+    if (gh) gh.textContent = 'живой замер · 4 потока загрузки · 3 потока отдачи';
+    startGraphPulse();
     resetSpeedMetrics();
     resetGauge();
     lastSpeed = null;
@@ -1010,8 +1207,9 @@
         fmtSpeed(result.upload) + ' Мбит/с · пинг ' + fmtMs(result.ping) + ' мс · оценка ' + verdict.letter;
       setSpeedSummary(msg, 'ok');
       speedState.running = false;
-      $('#speedBtn').textContent = 'НАЧАТЬ ТЕСТ';
-      $('#speedBtn').classList.remove('stop');
+      speedState.mode = '';
+      stopGraphPulse();
+      resetSpeedButtons();
       saveSpeedResult(result).then(function (saved) {
         if (gen !== speedState.gen) return;
         if (saved) setSpeedSummary(msg + ' · результат отправлен на сервис', 'ok');
@@ -1022,8 +1220,10 @@
         resetGauge();
         setSpeedSummary('Не удалось выполнить тест: ' + (e && e.message ? e.message : 'ошибка сети') + '. Проверьте интернет и повторите.', 'bad');
         speedState.running = false;
-        $('#speedBtn').textContent = 'НАЧАТЬ ТЕСТ';
-        $('#speedBtn').classList.remove('stop');
+        speedState.mode = '';
+        stopGraphPulse();
+        resetSpeedButtons();
+        if (window.NetToolsErrors) window.NetToolsErrors.log('warn', 'network', 'speedtest-ru.ru: тест скорости не выполнен', { context: String(e && e.message ? e.message : e) });
       }
     }
   }
@@ -1031,6 +1231,144 @@
     if (speedState.running) stopSpeedTest();
     else runSpeedTest();
   });
+
+  // Вторая проверка — через speedtest.net (Ookla): сервер измеряет, статус опрашивается
+  // каждые 350 мс, поэтому график и метрики обновляются в реальном времени.
+  async function runOoklaTest() {
+    if (speedState.running) return;
+    var gen = ++speedState.gen;
+    speedState.running = true;
+    speedState.mode = 'ookla';
+    var ob = $('#speedBtnOokla'), rb = $('#speedBtn');
+    if (ob) { ob.textContent = 'ОСТАНОВИТЬ'; ob.classList.add('stop'); }
+    if (rb) rb.disabled = true;
+    var gt = $('#graphTitle'), gh = $('#graphHint');
+    if (gt) gt.textContent = 'Скорость по секундам · speedtest.net';
+    if (gh) gh.textContent = 'живые сэмплы с сервера Ookla';
+    resetSpeedMetrics();
+    resetGauge();
+    lastSpeed = null;
+    $('#speedResult').hidden = true;
+    resetRateUi();
+    soundStart();
+    startGraphPulse();
+    setGauge(0, 'ping');
+    setSpeedSummary('speedtest.net: ищем ближайший сервер…', '');
+    var t0 = performance.now();
+    try {
+      var resp = await fetch('/speedtest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' });
+      var start = await resp.json();
+      if (!start || !start.id) throw new Error((start && (start.message || start.error)) || 'сервер не запустил тест speedtest.net');
+      var d = null, guard = 0, lastPhase = '';
+      while (gen === speedState.gen) {
+        await sleep(350);
+        if (gen !== speedState.gen) return;
+        var r = await fetch('/speedtest/status?id=' + encodeURIComponent(start.id), { cache: 'no-store' });
+        d = await r.json();
+        if (!d || (d.error && !d.phase)) throw new Error((d && d.error) || 'нет статуса теста');
+        if (d.server && (d.server.sponsor || d.server.name)) {
+          $('#speedServer').textContent = [d.server.name, d.server.sponsor].filter(Boolean).join(' · ') + ' · speedtest.net';
+        }
+        if (d.phase === 'starting' || d.phase === 'finding') {
+          setSpeedSummary('speedtest.net: подбираем ближайший сервер…', '');
+        }
+        if (d.phase === 'ping') {
+          if (lastPhase !== 'ping') { setSpeedSummary('speedtest.net: измеряем задержку…', ''); }
+          if (d.ping_ms > 0) {
+            setGauge(d.ping_ms, 'ping');
+            $('#mPing').textContent = fmtMs(d.ping_ms);
+            $('#mJitter').textContent = fmtMs(d.jitter_ms || 0);
+            $('#mPingSub').textContent = 'speedtest.net · сервер ' + (d.server ? (d.server.name || d.server.sponsor || '') : '');
+            $('#mJitterSub').textContent = 'разброс ' + fmtMs(d.jitter_ms || 0) + ' мс';
+          }
+        } else if (d.phase === 'download') {
+          if (lastPhase !== 'download') {
+            setGauge(0, 'dl'); drawGraph([], 0, '--dl');
+            $('#mPing').textContent = fmtMs(d.ping_ms); $('#mJitter').textContent = fmtMs(d.jitter_ms || 0);
+            setSpeedSummary('speedtest.net · загрузка…', '');
+          }
+          var ds = d.download_samples || [];
+          setGauge(d.download_mbps || 0, 'dl');
+          $('#mDown').textContent = fmtSpeed(d.download_mbps || 0);
+          $('#mDlLoaded').textContent = 'speedtest.net · ' + ds.length + ' с';
+          setSpeedSummary('speedtest.net · загрузка: ' + fmtSpeed(d.download_mbps || 0) + ' Мбит/с', '');
+          drawGraph(ds, d.download_mbps || 0, '--dl');
+        } else if (d.phase === 'upload') {
+          if (lastPhase !== 'upload') {
+            setGauge(0, 'ul'); drawGraph([], 0, '--ul'); setGauge(0, 'done'); setGauge(0, 'ul');
+            $('#mDown').textContent = fmtSpeed(d.download_mbps || 0);
+            $('#mDlLoaded').textContent = 'speedtest.net · ' + (d.download_samples || []).length + ' с';
+            setSpeedSummary('speedtest.net · отдача…', '');
+          }
+          var us = d.upload_samples || [];
+          setGauge(d.upload_mbps || 0, 'ul');
+          $('#mUp').textContent = fmtSpeed(d.upload_mbps || 0);
+          $('#mUlLoaded').textContent = 'speedtest.net · ' + us.length + ' с';
+          setSpeedSummary('speedtest.net · отдача: ' + fmtSpeed(d.upload_mbps || 0) + ' Мбит/с', '');
+          drawGraph(us, d.upload_mbps || 0, '--ul');
+        }
+        lastPhase = d.phase || '';
+        if (d.done) break;
+        if (++guard > 220) throw new Error('сервер не ответил вовремя');
+      }
+      if (gen !== speedState.gen) return;
+      if (d && d.error) throw new Error(d.error === 'timeout' ? 'сервер не успел завершить замер' : d.error);
+      soundStop();
+      stopGraphPulse();
+      setGauge(0, 'done');
+      var result = {
+        time: Date.now(),
+        download: Number(d.download_mbps) || 0,
+        upload: Number(d.upload_mbps) || 0,
+        ping: Number(d.ping_ms) || 0,
+        jitter: Number(d.jitter_ms) || 0,
+        dlPing: Number(d.ping_ms) || 0, dlJitter: 0,
+        ulPing: Number(d.ping_ms) || 0, ulJitter: 0,
+        durationMs: Math.round(performance.now() - t0),
+        service: 'speedtest.net'
+      };
+      var ip = speedState.ipInfo || {};
+      var verdict = speedVerdict(result);
+      lastSpeed = { result: result, ip: ip, server: d.server || null, verdict: verdict, time: result.time };
+      renderSpeedResult(result, verdict);
+      var srvName = d.server ? [d.server.name, d.server.sponsor].filter(Boolean).join(' · ') : 'speedtest.net';
+      addHistory({
+        kind: 'speed', service: 'speedtest.net', time: result.time,
+        download: Math.round(result.download * 100) / 100,
+        upload: Math.round(result.upload * 100) / 100,
+        ping: Math.round(result.ping * 10) / 10,
+        jitter: Math.round(result.jitter * 10) / 10,
+        isp: ip.isp || ip.org || '', city: ip.cityRu || ip.city || '', ip: ip.ip || '',
+        server: srvName,
+        letter: verdict.letter, cls: verdict.cls, status: 'ok'
+      });
+      var msg = 'speedtest.net · ' + srvName + ': загрузка ' + fmtSpeed(result.download) + ' Мбит/с · отдача ' +
+        fmtSpeed(result.upload) + ' Мбит/с · пинг ' + fmtMs(result.ping) + ' мс · оценка ' + verdict.letter;
+      setSpeedSummary(msg, 'ok');
+      speedState.running = false;
+      speedState.mode = '';
+      resetSpeedButtons();
+    } catch (e) {
+      if (gen === speedState.gen) {
+        stopGraphPulse();
+        soundStop();
+        resetGauge();
+        var em = e && e.message ? e.message : 'ошибка сети';
+        setSpeedSummary('speedtest.net: не удалось выполнить тест — ' + em + '. Проверьте адрес сервера ANWSC(A) в настройках и повторите.', 'bad');
+        if (window.NetToolsErrors) window.NetToolsErrors.log('warn', 'server', 'speedtest.net: тест скорости не выполнен', { context: em });
+        speedState.running = false;
+        speedState.mode = '';
+        resetSpeedButtons();
+      }
+    }
+  }
+  (function () {
+    var ob = $('#speedBtnOokla');
+    if (ob) ob.addEventListener('click', function () {
+      if (speedState.running) stopSpeedTest();
+      else runOoklaTest();
+    });
+  })();
 
   function loadIpInfo() {
     fetch(SPEED_BASE + '/backend/ip', { cache: 'no-store' }).then(function (r) {
@@ -2118,7 +2456,8 @@
   window.NetToolsApp = {
     showTab: showTab,
     renderHistory: renderHistory,
-    historyKey: HKEY
+    historyKey: HKEY,
+    runOoklaTest: runOoklaTest
   };
 
   // ---------------- boot ----------------

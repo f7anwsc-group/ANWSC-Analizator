@@ -1,7 +1,7 @@
 {
   "name": "ANWSC(Analizator) — анализ сети",
   "short_name": "ANWSC(A)",
-  "description": "ANWSC(Analizator): тест скорости, диагностика сети, скан портов и уязвимости, Wi-Fi-аудит, сбои сервисов, графики, анализатор ошибок, настройки, 2ip.io, VirusTotal и AI",
+  "description": "ANWSC(Analizator): тест скорости speedtest-ru.ru и speedtest.net, диагностика сети, скан портов и уязвимости, Wi-Fi-аудит, сбои сервисов, графики, анализатор ошибок, настройки, 2ip.io, VirusTotal и AI",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

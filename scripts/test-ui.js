@@ -96,6 +96,8 @@ const fetch = async (url, opts) => {
   const u = String(url);
   fetchLog.push(u);
   if (u.endsWith('/health')) return mkRes({ ok: true });
+  if (u.includes('/speedtest/status')) return mkRes({ ok: true, id: 'st-test', service: 'speedtest.net', phase: 'done', done: true, error: null, ping_ms: 12.5, jitter_ms: 1.2, server: { id: '1', name: 'Moscow', sponsor: 'Test ISP', country: 'Russia' }, download_mbps: 88.8, upload_mbps: 33.3, download_samples: [40, 80, 92], upload_samples: [25, 34, 36], down_secs: 10, up_secs: 8 });
+  if (u.endsWith('/speedtest')) return mkRes({ ok: true, id: 'st-test', service: 'speedtest.net' });
   if (u.includes('/scan')) return mkRes(SCAN);
   if (u.includes('/outage')) return mkRes(OUTAGE);
   if (u.includes('2ip')) return mkRes(IP2);
@@ -145,7 +147,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('API-карточка не дублируется во вкладке «Сеть»', (html.match(/id="apiCard"/g) || []).length === 1);
   check('в разметке есть выбор типа VirusTotal и «Хранить ключ»', /id="vtKind"/.test(html) && /id="vtRemember"/.test(html) && /id="aiRemember"/.test(html));
   check('integrations.js не подключён (логика объединена в api.js)', !/integrations\.js/.test(html));
-  check('вкладка «Настройки» и панель в разметке', /data-tab="settings"/.test(html) && /id="tab-settings"/.test(html) && /id="setTheme"/.test(html));
+  check('отдельная кнопка настроек и панель в разметке', /id="settingsBtn"/.test(html) && /id="tab-settings"/.test(html) && /id="setTheme"/.test(html) && !/data-tab="settings"/.test(html));
+  check('вторая проверка скорости speedtest.net в разметке', /id="speedBtnOokla"/.test(html) && /id="speedBtn"/.test(html));
+  check('кнопка «Назад» и заметки к живому графику в разметке', /id="settingsBack"/.test(html) && /Живой график/.test(fs.readFileSync(path.join(root, 'app.js'), 'utf8')));
   check('анализатор ошибок, самодиагностика и графики в разметке', /id="errorCard"/.test(html) && /id="errorGraph"/.test(html) && /id="selfCheckBtn"/.test(html) && /id="historyGraphCard"/.test(html) && /id="scanGraph"/.test(html));
   check('скрипты errors.js и settings.js подключены', /src="errors\.js"/.test(html) && /src="settings\.js"/.test(html));
 
@@ -275,6 +279,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ]));
   g.NetToolsApp.renderHistory();
   check('график динамики скорости строится по истории', els['#historyGraphCard'].hidden === false && /Загрузка/.test(els['#historyLegend'].innerHTML) && /замеров: 2/.test(els['#historyLegend'].innerHTML));
+  g.NetToolsApp.showTab('settings');
+  check('отдельная кнопка настроек открывает и закрывает панель', (document.getElementById('tab-settings').hidden === false && document.getElementById('tab-speed').hidden === true), 'settings');
+  g.NetToolsApp.showTab('history');
+  check('возврат из настроек на предыдущую вкладку', document.getElementById('tab-history').hidden === false && document.getElementById('tab-settings').hidden === true);
+  if (g.NetToolsApp.runOoklaTest) {
+    const hBefore = JSON.parse(localStorage.getItem('nettools_history_v1') || '[]').length;
+    await g.NetToolsApp.runOoklaTest();
+    const hAfter = JSON.parse(localStorage.getItem('nettools_history_v1') || '[]');
+    check('speedtest.net: живой опрос статуса и результат', /speedtest\.net/.test(els['#speedStatus'].textContent) && /88\.8/.test(els['#speedResultGrid'].innerHTML) && /33\.3/.test(els['#speedResultGrid'].innerHTML), els['#speedStatus'].textContent);
+    check('speedtest.net: замер сохранён в историю с сервером', hAfter.length === hBefore + 1 && hAfter[0].service === 'speedtest.net' && /Test ISP/.test(hAfter[0].server || ''), JSON.stringify(hAfter[0] || {}));
+    check('speedtest.net: ошибок в журнале нет', g.NetToolsErrors.analyze().summary.errors === 0);
+  } else check('speedtest.net: функция запуска доступна', false);
 
   console.log('== Wi-Fi');
   await g.NetToolsWifiUi.refresh();

@@ -25,7 +25,11 @@
     </div>
     <div class="top-actions">
       <span id="onlineBadge" class="chip ok small online-badge"><i class="dot-live"></i><span>online</span></span>
-      <button id="themeBtn" class="pill small" type="button">Светлая тема</button>
+      <button id="themeBtn" class="pill small icon-pill" type="button" aria-label="Переключить тему" title="Переключить тему">◐</button>
+      <button id="settingsBtn" class="pill small settings-btn" type="button" aria-label="Настройки" title="Настройки">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.38.43.7.8.9H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <span>Настройки</span>
+      </button>
     </div>
   </header>
 
@@ -57,10 +61,6 @@
     <button class="tab" data-tab="history" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <span>История</span>
-    </button>
-    <button class="tab" data-tab="settings" type="button">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.38.43.7.8.9H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-      <span>Настройки</span>
     </button>
   </nav>
 
@@ -120,8 +120,11 @@
           <canvas id="speedGraph" height="110"></canvas>
         </div>
 
-        <button id="speedBtn" class="primary" type="button">НАЧАТЬ ТЕСТ</button>
-        <div id="speedStatus" class="status">Нажмите «Начать тест»: сначала пинг, затем загрузка и отдача по 15 секунд. Замер идёт напрямую к speedtest-ru.ru из вашего браузера или приложения.</div>
+        <div class="speed-buttons">
+          <button id="speedBtn" class="primary" type="button">НАЧАТЬ ТЕСТ</button>
+          <button id="speedBtnOokla" class="primary secondary-speed" type="button">ТЕСТ SPEEDTEST.NET</button>
+        </div>
+        <div id="speedStatus" class="status">«Начать тест» — методика speedtest-ru.ru (4 потока загрузки, 3 отдачи, 15 с). «Тест speedtest.net» — вторая независимая проверка через ближайший сервер Ookla с живым графиком. Оба замера идут из приложения.</div>
 
         <div id="speedResult" class="result-box" hidden>
           <div class="result-heading">Результат замера</div>
@@ -500,6 +503,10 @@
 
     <!-- ================= НАСТРОЙКИ ================= -->
     <section id="tab-settings" class="panel" hidden>
+      <div class="settings-head">
+        <button id="settingsBack" class="pill small" type="button">← Назад</button>
+        <div><div class="settings-title">Настройки</div><div class="muted small">Всё сохраняется на этом устройстве</div></div>
+      </div>
       <div class="card">
         <div class="card-title">Оформление</div>
         <p class="muted small">Тема и акцент применяются сразу и сохраняются на этом устройстве.</p>
@@ -539,7 +546,6 @@
             <option value="net">Сеть</option>
             <option value="integrations">API</option>
             <option value="history">История</option>
-            <option value="settings">Настройки</option>
           </select>
         </div>
         <label class="switch-row"><input id="setErrorCapture" type="checkbox"><span class="switch"></span><span><b>Захватывать ошибки приложения</b><small class="muted">журнал JS-ошибок, промисов, сети и HTTP 5xx</small></span></label>

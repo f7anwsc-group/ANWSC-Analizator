@@ -37,7 +37,11 @@ expect_contains "секция API в разметке" "$INDEX" 'id="tab-integra
 expect_contains "карточка API в разметке" "$INDEX" 'id="apiCard"'
 expect_eq "карточка API не дублируется" "$(printf '%s' "$INDEX" | grep -o 'id="apiCard"' | wc -l | tr -d ' ')" "1"
 expect_contains "выбор типа VirusTotal и хеш" "$INDEX" 'value="files"'
-expect_contains "вкладка настроек в разметке" "$INDEX" 'data-tab="settings"'
+expect_contains "отдельная кнопка настроек в разметке" "$INDEX" 'id="settingsBtn"'
+expect_contains "панель настроек в разметке" "$INDEX" 'id="tab-settings"'
+expect_contains "кнопка возврата из настроек" "$INDEX" 'id="settingsBack"'
+expect_contains "вкладка настроек убрана из нижней навигации" "$(printf '%s' "$INDEX" | grep -c 'data-tab="settings"' || true)" "0"
+expect_contains "кнопка второй проверки speedtest.net" "$INDEX" 'id="speedBtnOokla"'
 expect_contains "анализатор ошибок в разметке" "$INDEX" 'id="errorCard"'
 expect_contains "графики истории и ошибок в разметке" "$INDEX" 'id="historyGraph"'
 expect_contains "график распределения портов в разметке" "$INDEX" 'id="scanGraph"'
@@ -131,6 +135,30 @@ expect_contains "/ai: проверка хоста разрешена" "$(curl -s
 expect_contains "/ai: проверка чужого хоста" "$(curl -s -m 5 "$BASE/ai/check?base=https%3A%2F%2Fevil.example%2Fv1")" '"error":"host_not_allowed"'
 expect_contains "/ai: неверный base" "$(curl -s -m 5 -X POST -d '{"base":"http://api.openai.com/v1","model":"m","apiKey":"k","messages":[{"role":"user","content":"hi"}]}' "$BASE/ai")" '"error":"bad_base"'
 expect_contains "/ai: слишком длинный запрос" "$(curl -s -m 5 -X POST -d "{\"base\":\"https://api.openai.com/v1\",\"model\":\"m\",\"apiKey\":\"k\",\"messages\":[{\"role\":\"user\",\"content\":\"$(printf 'a%.0s' $(seq 1 61000))\"}]}" "$BASE/ai")" '"error":"too_long"'
+
+echo "== speedtest.net (вторая проверка скорости, живой статус)"
+ST_START="$(curl -s -m 10 -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/speedtest" || true)"
+expect_contains "speedtest: задание создано" "$ST_START" '"service":"speedtest.net"'
+ST_ID="$(printf '%s' "$ST_START" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')"
+if [ -n "$ST_ID" ]; then
+  ST_DONE=""
+  for i in $(seq 1 50); do
+    ST_JSON="$(curl -s -m 5 "$BASE/speedtest/status?id=$ST_ID" || true)"
+    case "$ST_JSON" in
+      *'"done":true'*) ST_DONE="$ST_JSON"; break;;
+    esac
+    sleep 1
+  done
+  expect_contains "speedtest: тест завершился" "$ST_DONE" '"done":true'
+  expect_contains "speedtest: есть сервер Ookla" "$ST_DONE" '"sponsor"'
+  expect_contains "speedtest: есть загрузка и отдача" "$ST_DONE" '"download_mbps"'
+  expect_contains "speedtest: есть живые сэмплы" "$ST_DONE" '"download_samples":'
+  expect_contains "speedtest: есть пинг" "$ST_DONE" '"ping_ms"'
+else
+  bad "speedtest: не получен id задания"
+fi
+ST_BAD="$(curl -s -m 5 "$BASE/speedtest/status?id=nope" || true)"
+expect_contains "speedtest: неизвестное задание" "$ST_BAD" '"error":"not_found"'
 
 echo "== сбои (Detector404 и Downdetector)"
 OUT="$(curl -s -m 45 "$BASE/outage?host=google.com" || true)"

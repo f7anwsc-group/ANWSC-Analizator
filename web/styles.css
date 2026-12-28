@@ -896,3 +896,24 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
   .online-badge span { display: none; }
   .online-badge { padding: 5px; }
 }
+
+/* ================= ANWSC(Analizator) v2: отдельная кнопка настроек, speedtest.net, живые графики ================= */
+.icon-pill { min-width: 34px; padding-left: 9px; padding-right: 9px; font-size: 14px; line-height: 1; }
+.settings-btn { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.settings-btn svg { width: 15px; height: 15px; flex: none; }
+.settings-btn.active { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); }
+.settings-head { display: flex; align-items: center; gap: 12px; margin: 0 2px 12px; }
+.settings-title { font-size: 19px; font-weight: 800; letter-spacing: -.01em; }
+.speed-buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
+.speed-buttons .primary { flex: 1 1 180px; }
+.primary.secondary-speed {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--info) 88%, #000 0%), var(--accent2));
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--info) 28%, transparent);
+}
+.primary.secondary-speed.stop { background: linear-gradient(135deg, #ff6b7f, #ff3d5a); box-shadow: 0 10px 26px rgba(255, 61, 90, .26); }
+.primary:disabled { opacity: .45; filter: grayscale(.4); box-shadow: none; cursor: not-allowed; }
+@media (max-width: 420px) {
+  .settings-btn span { display: none; }
+  .settings-btn { padding-left: 8px; padding-right: 8px; }
+  .top-actions { gap: 5px; }
+}

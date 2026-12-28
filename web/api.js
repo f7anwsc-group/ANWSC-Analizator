@@ -51,32 +51,43 @@
   }
 
   // ---------------- 2ip.io ----------------
+  function ip2Render(d) {
+    var out = $('#ip2Out');
+    if (!out) return;
+    var rows = [
+      ['IP', d.ip],
+      ['Город', [d.city, d.region].filter(Boolean).join(', ')],
+      ['Страна', [d.country, d.code].filter(Boolean).join(' · ')],
+      ['Провайдер / ASN', d.asn ? [d.asn.name || d.asn.id, d.asn.hoster ? 'хостинг' : ''].filter(Boolean).join(' · ') : (d.isp || '')],
+      ['Часовой пояс', d.timezone || ''],
+      ['Координаты', (d.lat != null && d.lon != null) ? d.lat + ', ' + d.lon : '']
+    ].filter(function (r) { return r[1]; });
+    out.innerHTML = '<div class="api-kv">' + rows.map(function (r) {
+      return '<div><span class="muted small">' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>';
+    }).join('') + '</div>' +
+      '<div class="outage-links"><a class="pill small" target="_blank" rel="noopener" href="https://2ip.io/">Открыть 2ip.io</a></div>';
+  }
   function check2ip() {
     var btn = $('#ip2Btn'), out = $('#ip2Out');
     if (!btn || !out) return;
     btn.disabled = true;
     out.innerHTML = '<div class="muted small">Запрос к api.2ip.io…</div>';
-    getJson('/proxy?url=' + encodeURIComponent('https://api.2ip.io/'), { cache: 'no-store' }, 20000).then(function (res) {
-      var d = res.d || {};
-      if (!res.ok || d.error || !d.ip) {
-        out.innerHTML = '<div class="muted small">Не удалось получить данные 2ip.io: ' + esc(errMsg(res, 'сеть')) + '</div>';
-        return;
-      }
-      var rows = [
-        ['IP', d.ip],
-        ['Город', [d.city, d.region].filter(Boolean).join(', ')],
-        ['Страна', [d.country, d.code].filter(Boolean).join(' · ')],
-        ['Провайдер / ASN', d.asn ? [d.asn.name || d.asn.id, d.asn.hoster ? 'хостинг' : ''].filter(Boolean).join(' · ') : (d.isp || '')],
-        ['Часовой пояс', d.timezone || ''],
-        ['Координаты', (d.lat != null && d.lon != null) ? d.lat + ', ' + d.lon : '']
-      ].filter(function (r) { return r[1]; });
-      out.innerHTML = '<div class="api-kv">' + rows.map(function (r) {
-        return '<div><span class="muted small">' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>';
-      }).join('') + '</div>' +
-        '<div class="outage-links"><a class="pill small" target="_blank" rel="noopener" href="https://2ip.io/">Открыть 2ip.io</a></div>';
-    }).catch(function (e) {
-      out.innerHTML = '<div class="muted small">' + esc(reqError(e)) + '</div>';
-    }).then(function () { btn.disabled = false; });
+    function via(proxy) {
+      var url = proxy ? '/proxy?url=' + encodeURIComponent('https://api.2ip.io/') : 'https://api.2ip.io/';
+      return getJson(url, { cache: 'no-store' }, 20000).then(function (res) {
+        var d = res.d || {};
+        if (!res.ok || d.error || !d.ip) {
+          if (proxy) return via(false);
+          out.innerHTML = '<div class="muted small">Не удалось получить данные 2ip.io: ' + esc(errMsg(res, 'сеть')) + '</div>';
+          return;
+        }
+        ip2Render(d);
+      }).catch(function (e) {
+        if (proxy) return via(false);
+        out.innerHTML = '<div class="muted small">' + esc(reqError(e)) + '</div>';
+      });
+    }
+    via(true).then(function () { btn.disabled = false; });
   }
 
   // ---------------- VirusTotal ----------------

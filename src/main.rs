@@ -24,6 +24,7 @@ use url::Url;
 
 mod ai;
 mod outage;
+mod speedtest;
 mod vuln;
 mod wifi;
 
@@ -1032,6 +1033,18 @@ async fn handle(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Byte
         }
         return ai::handle_ai_models(parts.uri, &state).await;
     }
+    if path == "/speedtest" {
+        if parts.method != Method::POST {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        return speedtest::handle_speedtest(body, &parts.headers, &state).await;
+    }
+    if path == "/speedtest/status" {
+        if parts.method != Method::GET {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        return speedtest::handle_speedtest_status(&parts.uri);
+    }
     if path == "/wifi/status" {
         if parts.method != Method::GET {
             return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
@@ -1091,7 +1104,7 @@ async fn main() {
     println!("ANWSC(Analizator) (Rust): http://{}:{} (HOST={}, PORT={})", host, port, host, port);
     println!("API-прокси: /proxy?url=... (check-host.net, speedtest-ru.ru, detector404.ru, downdetector.com, 2ip.io, virustotal.com)");
     println!("AI: POST /ai (OpenAI-совместимые API), GET /ai/check?base=...");
-    println!("Аудит: /scan (уязвимости портов), /cve, /outage (Detector404 и Downdetector), /resolve, /wifi/status, /wifi/crack");
+    println!("Аудит: /scan (уязвимости портов), /cve, /outage (Detector404 и Downdetector), /resolve, /speedtest (speedtest.net, живые сэмплы), /wifi/status, /wifi/crack");
     println!("Статика встроена в бинарник: {} файлов, gzip + ETag", ASSETS.len());
 
     loop {
