@@ -247,17 +247,32 @@
   // ---------------- AI (OpenAI-совместимые API) ----------------
   var lastAiAnswer = '';
   var PRESETS = {
-    openai: { name: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-    deepseek: { name: 'DeepSeek', base: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-    openrouter: { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
-    groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-    mistral: { name: 'Mistral', base: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
-    xai: { name: 'xAI (Grok)', base: 'https://api.x.ai/v1', model: 'grok-2-latest' },
-    together: { name: 'Together', base: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
-    perplexity: { name: 'Perplexity', base: 'https://api.perplexity.ai', model: 'sonar' },
-    gemini: { name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.0-flash' },
-    custom: { name: 'Свой OpenAI-совместимый', base: '', model: '' }
+    anthropic: { name: 'Claude Code (Anthropic)', base: 'https://api.anthropic.com', model: 'claude-sonnet-4-5', provider: 'anthropic' },
+    openai: { name: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini', provider: 'openai' },
+    deepseek: { name: 'DeepSeek', base: 'https://api.deepseek.com/v1', model: 'deepseek-chat', provider: 'openai' },
+    openrouter: { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini', provider: 'openai' },
+    groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', provider: 'openai' },
+    mistral: { name: 'Mistral', base: 'https://api.mistral.ai/v1', model: 'mistral-small-latest', provider: 'openai' },
+    xai: { name: 'xAI (Grok)', base: 'https://api.x.ai/v1', model: 'grok-2-latest', provider: 'openai' },
+    together: { name: 'Together', base: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', provider: 'openai' },
+    perplexity: { name: 'Perplexity', base: 'https://api.perplexity.ai', model: 'sonar', provider: 'openai' },
+    gemini: { name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.0-flash', provider: 'openai' },
+    lmstudio: { name: 'LM Studio (локально)', base: 'http://127.0.0.1:1234/v1', model: 'local-model', provider: 'lmstudio', local: true },
+    ollama: { name: 'Ollama (локально)', base: 'http://127.0.0.1:11434', model: 'llama3.1', provider: 'ollama', local: true },
+    custom: { name: 'Свой OpenAI-совместимый', base: '', model: '', provider: 'openai' }
   };
+  function isLocalBase(base) {
+    var m = /^https?:\/\/([^\/:?#]+)/i.exec(String(base || '').trim());
+    if (!m) return false;
+    var h = m[1].toLowerCase().replace(/^\[|\]$/g, '');
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0.0.0.0' || h === 'host.docker.internal' ||
+      /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || /^169\.254\./.test(h);
+  }
+  function aiProviderId() {
+    var sel = $('#aiPreset');
+    var id = sel && sel.value ? sel.value : 'openai';
+    return PRESETS[id] ? id : 'openai';
+  }
   function applyPreset(id, keepFields) {
     var p = PRESETS[id] || PRESETS.openai;
     var baseEl = $('#aiBase'), modelEl = $('#aiModel');
@@ -271,7 +286,7 @@
   function saveAi() {
     if (aiRememberOn()) {
       store('anwsc.ai.remember', '1');
-      store('anwsc.ai.provider', $('#aiPreset') ? $('#aiPreset').value : '');
+      store('anwsc.ai.provider', aiProviderId());
       store('anwsc.ai.base', $('#aiBase') ? $('#aiBase').value.trim() : '');
       store('anwsc.ai.model', $('#aiModel') ? $('#aiModel').value.trim() : '');
       store('anwsc.ai.key', $('#aiKey') ? $('#aiKey').value.trim() : '');
@@ -286,11 +301,60 @@
     }
   }
   function aiConfig() {
+    var prov = aiProviderId();
+    var p = PRESETS[prov] || PRESETS.openai;
     return {
+      providerId: prov,
+      provider: p.provider || 'openai',
+      name: p.name || prov,
+      local: !!p.local,
       base: ($('#aiBase') && $('#aiBase').value.trim()) || '',
       model: ($('#aiModel') && $('#aiModel').value.trim()) || '',
       apiKey: ($('#aiKey') && $('#aiKey').value.trim()) || ''
     };
+  }
+  function aiKeyOptional(cfg) {
+    return cfg.local || cfg.provider === 'ollama' || cfg.provider === 'lmstudio' || isLocalBase(cfg.base);
+  }
+  function aiConfigError(cfg) {
+    if (!cfg.base) return 'Укажите базовый URL API (например, https://api.openai.com/v1 или https://api.anthropic.com).';
+    var https = /^https:\/\//i.test(cfg.base);
+    var httpLocal = /^http:\/\//i.test(cfg.base) && isLocalBase(cfg.base);
+    if (!https && !httpLocal) return 'Базовый URL должен начинаться с https:// (http:// разрешён только для локальных адресов: localhost, 127.0.0.1, LM Studio, Ollama).';
+    if (!cfg.model) return 'Укажите модель (например, gpt-4o-mini, claude-sonnet-4-5, llama3.1).';
+    if (!cfg.apiKey && !aiKeyOptional(cfg)) return 'Укажите API-ключ или токен выбранного провайдера. Ключ передаётся только выбранному провайдеру через локальный сервер.';
+    return '';
+  }
+  function aiErrorText(d, res) {
+    var code = d && d.error;
+    if (code && typeof code === 'object') code = code.message || '';
+    var own = d && (d.message || (d.error && d.error.message));
+    var map = {
+      no_key: 'Нужен API-ключ или токен выбранного провайдера.',
+      host_not_allowed: 'Этот API-хост не в списке разрешённых (OpenAI, Anthropic/Claude Code, DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Perplexity, Gemini, локальные LM Studio и Ollama; для других задайте ANWSC_AI_ALLOW_ANY=1 на сервере).',
+      bad_base: 'Некорректный базовый URL API.',
+      bad_model: 'Некорректное имя модели.',
+      bad_messages: 'Некорректная история сообщений.',
+      too_long: 'Сообщение слишком длинное.',
+      timeout: 'AI-провайдер не ответил вовремя (таймаут). Попробуйте ещё раз.',
+      network: 'Нет связи с AI-провайдером через сервер ANWSC(A).',
+      bad_request: 'Некорректный запрос к AI-сервису.'
+    };
+    if (d && d.message_ru) return d.message_ru + (own && own !== d.message_ru ? ' (' + own + ')' : '');
+    if (code && map[code]) return map[code] + (own && own !== map[code] ? ' Детали: ' + own : '');
+    if (own) return own;
+    if (code) return String(code);
+    return 'HTTP ' + (res && res.status);
+  }
+  function extractAiContent(d) {
+    var content = '';
+    try {
+      content = d.choices[0].message.content;
+      if (Array.isArray(content)) content = content.map(function (p) { return p && (p.text || p.content) || ''; }).join('');
+    } catch (e) {}
+    if (!content && d && typeof d.content === 'string') content = d.content;
+    if (!content && d && d.message && typeof d.message.content === 'string') content = d.message.content;
+    return content;
   }
   function scanContext() {
     var N = window.NetToolsNet;
@@ -315,15 +379,20 @@
     }
     return lines.join('\n');
   }
+  var AI_SYSTEM = 'Ты — эксперт по сетевой безопасности и администрированию. Отвечай кратко и по делу на русском языке, структурируй ответ списком. Помогай только с защитой и диагностикой собственных систем; отказывайся от инструкций по взлому чужих ресурсов.';
+  function callAi(cfg, messages, timeoutMs) {
+    return getJson('/ai', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+      body: JSON.stringify({ provider: cfg.provider, base: cfg.base, model: cfg.model, apiKey: cfg.apiKey, messages: messages })
+    }, timeoutMs || 115000);
+  }
   function askAi(useScanContext, questionOverride) {
     var out = $('#aiOut'), btn = $('#aiBtn'), sbtn = $('#aiScanBtn');
     if (!out) return;
     var cfg = aiConfig();
     if (!aiRememberOn()) store('anwsc.ai.key', '');
-    if (!cfg.base) { out.innerHTML = '<div class="muted small">Укажите базовый URL API (например, https://api.openai.com/v1).</div>'; return; }
-    if (!cfg.model) { out.innerHTML = '<div class="muted small">Укажите модель (например, gpt-4o-mini).</div>'; return; }
-    if (!cfg.apiKey) { out.innerHTML = '<div class="muted small">Укажите API-ключ выбранного провайдера. Ключ передаётся только выбранному провайдеру через локальный сервер.</div>'; return; }
-    if (!/^https:\/\//i.test(cfg.base)) { out.innerHTML = '<div class="muted small">Базовый URL должен начинаться с https://.</div>'; return; }
+    var cfgErr = aiConfigError(cfg);
+    if (cfgErr) { out.innerHTML = '<div class="muted small">' + esc(cfgErr) + '</div>'; return; }
     var q = questionOverride != null ? questionOverride : ($('#aiPrompt') ? $('#aiPrompt').value.trim() : '');
     var ctx = useScanContext || !q ? scanContext() : '';
     if (!q && !ctx) { out.innerHTML = '<div class="muted small">Сначала выполните сканирование портов или введите вопрос.</div>'; return; }
@@ -332,40 +401,121 @@
     if (q) userText += q;
     else userText += 'Проанализируй результаты: объясни риск простыми словами, укажи приоритет исправлений и конкретные шаги по защите. Не предлагай атаки на чужие системы.';
     var msgs = [
-      { role: 'system', content: 'Ты — эксперт по сетевой безопасности и администрированию. Отвечай кратко и по делу на русском языке, структурируй ответ списком. Помогай только с защитой и диагностикой собственных систем; отказывайся от инструкций по взлому чужих ресурсов.' },
+      { role: 'system', content: AI_SYSTEM },
       { role: 'user', content: userText }
     ];
     if (btn) btn.disabled = true;
     if (sbtn) sbtn.disabled = true;
-    out.innerHTML = '<div class="muted small">Запрос к ' + esc(cfg.model) + '… ответ может занять до минуты.</div>';
-    getJson('/ai', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
-      body: JSON.stringify({ base: cfg.base, model: cfg.model, apiKey: cfg.apiKey, messages: msgs })
-    }, 115000).then(function (res) {
+    out.innerHTML = '<div class="muted small">Запрос к ' + esc(cfg.model) + ' (' + esc(cfg.name) + ')… ответ может занять до минуты.</div>';
+    callAi(cfg, msgs, 115000).then(function (res) {
       var d = res.d || {};
       if (!res.ok || d.error) {
-        var msg = d.message || d.error || ('HTTP ' + res.status);
-        if (msg === 'no_key') msg = 'нужен API-ключ';
-        if (msg === 'host_not_allowed') msg = 'этот API-хост не в списке разрешённых (OpenAI, DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Perplexity, Gemini; для других задайте ANWSC_AI_ALLOW_ANY=1 на сервере)';
-        if (msg === 'bad_base') msg = 'некорректный базовый URL';
-        out.innerHTML = '<div class="muted small">Ошибка AI: ' + esc(msg) + '</div>';
+        out.innerHTML = '<div class="muted small">Ошибка AI: ' + esc(aiErrorText(d, res)) + '</div>';
+        if (window.NetToolsErrors) window.NetToolsErrors.log('warn', 'server', 'Ошибка AI-запроса: ' + aiErrorText(d, res), { context: '/ai' });
         return;
       }
-      var content = '';
-      try {
-        content = d.choices[0].message.content;
-        if (Array.isArray(content)) content = content.map(function (p) { return p.text || ''; }).join('');
-      } catch (e) {}
+      var content = extractAiContent(d);
       if (!content) content = JSON.stringify(d).slice(0, 2000);
       lastAiAnswer = content;
       out.innerHTML = '<div class="ai-answer">' + esc(content) + '</div>' +
         '<div class="btn-row"><button class="pill small" type="button" data-copy-ai="1">Копировать ответ</button></div>' +
-        '<div class="muted small ai-meta">Модель: ' + esc(d.model || cfg.model) + (d.usage ? ' · токены: ' + (d.usage.total_tokens || '—') : '') + '</div>';
+        '<div class="muted small ai-meta">Провайдер: ' + esc(cfg.name) + ' · модель: ' + esc(d.model || cfg.model) + (d.usage ? ' · токены: ' + (d.usage.total_tokens || '—') : '') + '</div>';
     }).catch(function (e) {
       out.innerHTML = '<div class="muted small">' + esc(reqError(e)) + '</div>';
     }).then(function () {
       if (btn) btn.disabled = false;
       if (sbtn) sbtn.disabled = false;
+      if (!aiRememberOn() && $('#aiKey')) $('#aiKey').value = '';
+    });
+  }
+
+  // ---------------- AI-чат ----------------
+  var CHAT_KEY = 'anwsc.ai.chat.v1';
+  var chatHistory = [];
+  var chatBusy = false;
+  function loadChat() {
+    try {
+      var a = JSON.parse(localStorage.getItem(CHAT_KEY) || '[]');
+      chatHistory = Array.isArray(a) ? a.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).slice(-40) : [];
+    } catch (e) { chatHistory = []; }
+  }
+  function saveChat() {
+    try { localStorage.setItem(CHAT_KEY, JSON.stringify(chatHistory.slice(-40))); } catch (e) {}
+  }
+  function renderChat(pendingText) {
+    var log = $('#aiChatLog');
+    if (!log) return;
+    var html = '';
+    if (!chatHistory.length && !pendingText) {
+      html = '<div class="muted small">Начните диалог: задайте вопрос о сети, безопасности, коде или попросите объяснить результат скана.</div>';
+    } else {
+      chatHistory.forEach(function (m) {
+        html += '<div class="ai-msg ' + (m.role === 'user' ? 'user' : 'assistant') + '"><span class="ai-msg-role">' + (m.role === 'user' ? 'Вы' : 'AI') + '</span>' + esc(m.content) + '</div>';
+      });
+      if (pendingText) html += '<div class="ai-msg assistant pending"><span class="ai-msg-role">AI</span>' + esc(pendingText) + '</div>';
+    }
+    log.innerHTML = html;
+    try { log.scrollTop = log.scrollHeight; } catch (e) {}
+  }
+  function setChatStatus(t) {
+    var st = $('#aiChatStatus');
+    if (st) st.textContent = t || '';
+  }
+  function clearChat() {
+    chatHistory = [];
+    saveChat();
+    renderChat();
+    setChatStatus('Чат очищен.');
+    toast('Чат очищен');
+  }
+  function sendChat() {
+    if (chatBusy) return Promise.resolve();
+    var input = $('#aiChatInput');
+    var text = input ? String(input.value || '').trim() : '';
+    if (!text) { setChatStatus('Введите сообщение.'); return Promise.resolve(); }
+    if (text.length > 8000) { setChatStatus('Сообщение слишком длинное (максимум 8000 символов).'); return Promise.resolve(); }
+    var cfg = aiConfig();
+    if (!aiRememberOn()) store('anwsc.ai.key', '');
+    var cfgErr = aiConfigError(cfg);
+    if (cfgErr) { setChatStatus(cfgErr); return Promise.resolve(); }
+    chatBusy = true;
+    var sendBtn = $('#aiChatSend');
+    if (sendBtn) sendBtn.disabled = true;
+    if (input) input.value = '';
+    chatHistory.push({ role: 'user', content: text });
+    if (chatHistory.length > 40) chatHistory = chatHistory.slice(-40);
+    saveChat();
+    renderChat('Думаю… (' + cfg.name + ' · ' + cfg.model + ')');
+    setChatStatus('Запрос к ' + cfg.name + '…');
+    var msgs = [{ role: 'system', content: AI_SYSTEM }].concat(chatHistory.slice(-20).map(function (m) { return { role: m.role, content: m.content.slice(0, 12000) }; }));
+    var t0 = Date.now();
+    return callAi(cfg, msgs, 115000).then(function (res) {
+      var d = res.d || {};
+      if (!res.ok || d.error) {
+        var msg = aiErrorText(d, res);
+        chatHistory.push({ role: 'assistant', content: 'Ошибка AI: ' + msg });
+        saveChat();
+        renderChat();
+        setChatStatus('Ошибка: ' + msg);
+        if (window.NetToolsErrors) window.NetToolsErrors.log('warn', 'server', 'Ошибка AI-чата: ' + msg, { context: '/ai' });
+        return;
+      }
+      var content = extractAiContent(d) || 'Пустой ответ модели.';
+      chatHistory.push({ role: 'assistant', content: content });
+      if (chatHistory.length > 40) chatHistory = chatHistory.slice(-40);
+      lastAiAnswer = content;
+      saveChat();
+      renderChat();
+      setChatStatus('Ответ получен за ' + ((Date.now() - t0) / 1000).toFixed(1) + ' с · ' + cfg.name + ' · ' + (d.model || cfg.model) + (d.usage && d.usage.total_tokens ? ' · токенов: ' + d.usage.total_tokens : ''));
+    }).catch(function (e) {
+      var msg = reqError(e);
+      chatHistory.push({ role: 'assistant', content: 'Ошибка: ' + msg });
+      saveChat();
+      renderChat();
+      setChatStatus('Ошибка: ' + msg);
+    }).then(function () {
+      chatBusy = false;
+      if (sendBtn) sendBtn.disabled = false;
       if (!aiRememberOn() && $('#aiKey')) $('#aiKey').value = '';
     });
   }
@@ -415,12 +565,33 @@
       if (h && h.copyText) h.copyText(lastAiAnswer).then(function (ok) { toast(ok ? 'Ответ AI скопирован' : 'Не удалось скопировать'); });
       else if (navigator.clipboard) navigator.clipboard.writeText(lastAiAnswer).then(function () { toast('Ответ AI скопирован'); }, function () { toast('Не удалось скопировать'); });
     });
+    // AI-чат
+    loadChat();
+    renderChat();
+    if ($('#aiChatSend')) $('#aiChatSend').addEventListener('click', function () { sendChat(); });
+    if ($('#aiChatClear')) $('#aiChatClear').addEventListener('click', clearChat);
+    if ($('#aiChatScan')) $('#aiChatScan').addEventListener('click', function () {
+      var ctx = scanContext();
+      if (!ctx) { setChatStatus('Сначала выполните сканирование портов во вкладке «Сеть».'); return; }
+      var inp = $('#aiChatInput');
+      if (inp) inp.value = (inp.value ? inp.value + '\n\n' : '') + 'Результаты сканирования:\n' + ctx + '\n\nПроанализируй риск и дай шаги по защите.';
+      setChatStatus('Контекст последнего скана добавлен в сообщение.');
+    });
+    if ($('#aiChatInput')) $('#aiChatInput').addEventListener('keydown', function (e) {
+      if (e && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendChat(); }
+    });
   }
   init();
   window.NetToolsApi = {
     check2ip: check2ip,
     vtCheck: vtCheck,
     askAi: askAi,
-    scanContext: scanContext
+    scanContext: scanContext,
+    sendChat: sendChat,
+    clearChat: clearChat,
+    renderChat: renderChat,
+    chatHistory: function () { return chatHistory.slice(); },
+    aiConfig: aiConfig,
+    presets: PRESETS
   };
 })();

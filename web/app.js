@@ -221,7 +221,7 @@
     if (!name) name = 'speed';
     if (name !== 'settings') lastTab = name;
     var tabs = $$('.tab');
-    if (!tabs.length) tabs = ['speed', 'check', 'diag', 'site', 'net', 'integrations', 'history'].map(function (n) {
+    if (!tabs.length) tabs = ['speed', 'check', 'diag', 'site', 'net', 'history'].map(function (n) {
       var el = document.querySelector('.tab[data-tab="' + n + '"]');
       return el || { dataset: { tab: n }, classList: { toggle: function () {} } };
     });
@@ -409,6 +409,51 @@
       ctx.fillText(pad2(d.getHours()) + ':' + pad2(d.getMinutes()), xAt(idx), cssH - 6);
     });
   }
+  function drawHistMini(cv, data, varName) {
+    if (!cv || !cv.getContext) return;
+    var vals = (Array.isArray(data) ? data : []).filter(function (v) { return isFinite(Number(v)) && Number(v) >= 0; }).map(Number);
+    var dpr = window.devicePixelRatio || 1;
+    var w = cv.clientWidth || 300, h = 68;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var col = cssVar(varName || '--dl');
+    if (vals.length < 2) {
+      ctx.fillStyle = cssVar('--muted'); ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('нет данных графика', w / 2, h / 2 + 3);
+      return;
+    }
+    var padL = 8, padR = 8, padT = 8, padB = 12;
+    var plotW = w - padL - padR, plotH = h - padT - padB;
+    var max = nicerMax(Math.max.apply(null, vals.concat([1])) * 1.1);
+    function x(i) { return padL + plotW * i / (vals.length - 1); }
+    function y(v) { return padT + plotH - plotH * Math.max(0, Math.min(1, v / max)); }
+    ctx.beginPath();
+    ctx.moveTo(x(0), y(vals[0]));
+    for (var k = 1; k < vals.length - 1; k++) {
+      var mx = (x(k) + x(k + 1)) / 2, my = (y(vals[k]) + y(vals[k + 1])) / 2;
+      ctx.quadraticCurveTo(x(k), y(vals[k]), mx, my);
+    }
+    ctx.lineTo(x(vals.length - 1), y(vals[vals.length - 1]));
+    ctx.lineTo(x(vals.length - 1), padT + plotH);
+    ctx.lineTo(x(0), padT + plotH);
+    ctx.closePath();
+    var grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    grad.addColorStop(0, hexToRgba(col, 0.28)); grad.addColorStop(1, hexToRgba(col, 0.02));
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x(0), y(vals[0]));
+    for (var k2 = 1; k2 < vals.length - 1; k2++) {
+      var mx2 = (x(k2) + x(k2 + 1)) / 2, my2 = (y(vals[k2]) + y(vals[k2 + 1])) / 2;
+      ctx.quadraticCurveTo(x(k2), y(vals[k2]), mx2, my2);
+    }
+    ctx.lineTo(x(vals.length - 1), y(vals[vals.length - 1]));
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.fillStyle = cssVar('--muted'); ctx.font = '9px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(fmtSpeed(vals[vals.length - 1]) + ' Мбит/с', padL, h - 2);
+  }
   function renderHistory() {
     var list = loadHistory();
     var box = $('#historyList');
@@ -418,13 +463,20 @@
     if (!list.length) { box.innerHTML = ''; return; }
     box.innerHTML = list.map(function (e, idx) {
       if (e.kind === 'speed') {
-        var title = (e.service === 'speedtest.net' ? 'speedtest.net · ' : 'Скорость · ') + fmtSpeed(e.download) + ' / ' + fmtSpeed(e.upload) + ' Мбит/с';
+        var svc = e.service === 'speedtest.net' ? 'speedtest.net · ' : (e.service === 'speedtest-ru.ru' ? 'speedtest-ru.ru · ' : 'Скорость · ');
+        var title = svc + fmtSpeed(e.download) + ' / ' + fmtSpeed(e.upload) + ' Мбит/с';
         var meta = esc(fmtTime(e.time)) + ' · пинг ' + fmtMs(e.ping) + ' мс' +
           (e.server ? ' · ' + esc(e.server) : '') +
           (e.isp ? ' · ' + esc(e.isp) : '') + (e.city ? ' · ' + esc(e.city) : '');
         var sbadge = e.letter ? '<span class="chip ' + statusClass(e.cls) + '">' + esc(e.letter) + '</span>' : '';
+        var dlS = Array.isArray(e.download_samples) ? e.download_samples : [];
+        var ulS = Array.isArray(e.upload_samples) ? e.upload_samples : [];
+        var graphs = (dlS.length || ulS.length) ? '<div class="hist-graphs">' +
+          '<div class="hist-graph-box"><span class="muted small">График загрузки</span><canvas class="hist-mini-graph" data-hist-graph="' + idx + '" data-kind="dl" height="68"></canvas></div>' +
+          '<div class="hist-graph-box"><span class="muted small">График отдачи</span><canvas class="hist-mini-graph" data-hist-graph="' + idx + '" data-kind="ul" height="68"></canvas></div>' +
+          '</div>' : '';
         return '<div class="card hist"><div class="hist-top"><div class="hist-title">' + esc(title) +
-          '</div>' + sbadge + '</div><div class="hist-meta">' + meta + '</div>' +
+          '</div>' + sbadge + '</div><div class="hist-meta">' + meta + '</div>' + graphs +
           '<div class="hist-actions"><button class="pill small" data-speed="' + idx + '" type="button">ОТКРЫТЬ ТЕСТ</button></div></div>';
       }
       if (e.kind === 'site') {
@@ -471,10 +523,16 @@
         startCheck();
       });
     });
+    $$('[data-hist-graph]', box).forEach(function (cv) {
+      var e = list[Number(cv.getAttribute && cv.getAttribute('data-hist-graph'))];
+      if (!e) return;
+      var kind = cv.getAttribute ? cv.getAttribute('data-kind') : 'dl';
+      drawHistMini(cv, kind === 'ul' ? e.upload_samples : e.download_samples, kind === 'ul' ? '--ul' : '--dl');
+    });
     $$('[data-speed]', box).forEach(function (btn) {
       btn.addEventListener('click', function () {
         showTab('speed');
-        if (!speedState.running) runSpeedTest();
+        if (!speedState.running) runBothTests();
       });
     });
   }
@@ -769,7 +827,7 @@
     ctx.fillText(lbl, bx + tw / 2, by + 12);
   }
 
-  var speedState = { running: false, gen: 0, ipInfo: null, server: null };
+  var speedState = { running: false, gen: 0, ipInfo: null, server: null, profile: null };
   var lastSpeed = null;
   var rateState = { stars: 0, sent: false };
   var GRADE_WORDS = { A: 'отлично', B: 'хорошо', C: 'средне', D: 'слабовато', F: 'плохо' };
@@ -1096,11 +1154,9 @@
     setSpeedSummary('Тест остановлен.', '');
   }
 
-  async function runSpeedTest() {
-    if (speedState.running) return;
-    var gen = ++speedState.gen;
-    speedState.running = true;
-    speedState.mode = 'ru';
+  async function runRuCore(gen) {
+    var prof = speedState.profile || {};
+    var dlMs = prof.dlMs || 15000, ulMs = prof.ulMs || 15000, pingN = prof.pingCount || 15;
     $('#speedBtn').textContent = 'ОСТАНОВИТЬ';
     $('#speedBtn').classList.add('stop');
     var ooklaBtn = $('#speedBtnOokla');
@@ -1120,22 +1176,22 @@
       // --- ping ---
       setGauge(0, 'ping');
       setSpeedSummary('Проверяем задержку…', '');
-      var idle = await measurePing(15, gen, function (best, jit, done, total) {
-        if (gen !== speedState.gen) return;
+      var idle = await measurePing(pingN, gen, function (best, jit, done, total) {
+        if (gen !== speedState.gen) return null;
         setGauge(best, 'ping');
         $('#mPing').textContent = fmtMs(best);
         $('#mJitter').textContent = fmtMs(jit);
         $('#mPingSub').textContent = 'в покое · ' + done + ' из ' + total;
         setSpeedSummary('Задержка: ' + fmtMs(best) + ' мс · джиттер ' + fmtMs(jit) + ' мс (' + done + '/' + total + ')', '');
       });
-      if (gen !== speedState.gen) return;
+      if (gen !== speedState.gen) return null;
       setGauge(idle.latency, 'ping');
       $('#mPing').textContent = fmtMs(idle.latency);
       $('#mJitter').textContent = fmtMs(idle.jitter);
       $('#mPingSub').textContent = 'в покое · 15 замеров';
       $('#mJitterSub').textContent = 'разброс ' + fmtMs(idle.jitter) + ' мс';
       await sleep(450);
-      if (gen !== speedState.gen) return;
+      if (gen !== speedState.gen) return null;
 
       // --- download ---
       setGauge(0, 'dl');
@@ -1143,8 +1199,8 @@
       setSpeedSummary('Загрузка…', '');
       var dlSeries = [];
       var dlShown = 0;
-      var dl = await runDownload(gen, 15000, 4, function (inst, avg, lp, streams) {
-        if (gen !== speedState.gen) return;
+      var dl = await runDownload(gen, dlMs, 4, function (inst, avg, lp, streams) {
+        if (gen !== speedState.gen) return null;
         dlSeries.push(inst);
         dlShown = dlShown * 0.55 + inst * 0.45;
         setGauge(dlShown, 'dl');
@@ -1153,12 +1209,12 @@
         setSpeedSummary('Загрузка: ' + fmtSpeed(avg) + ' Мбит/с', '');
         drawGraph(dlSeries, avg, '--dl');
       });
-      if (gen !== speedState.gen) return;
+      if (gen !== speedState.gen) return null;
       $('#mDown').textContent = fmtSpeed(dl.mbps);
       $('#mDlLoaded').textContent = 'под нагрузкой ' + fmtMs(dl.loaded.latency) + ' мс';
       setGauge(0, 'done');
       await sleep(800);
-      if (gen !== speedState.gen) return;
+      if (gen !== speedState.gen) return null;
 
       // --- upload ---
       setGauge(0, 'ul');
@@ -1166,8 +1222,8 @@
       setSpeedSummary('Отдача…', '');
       var ulSeries = [];
       var ulShown = 0;
-      var ul = await runUpload(gen, 15000, 3, function (inst, avg, lp, streams) {
-        if (gen !== speedState.gen) return;
+      var ul = await runUpload(gen, ulMs, 3, function (inst, avg, lp, streams) {
+        if (gen !== speedState.gen) return null;
         ulSeries.push(inst);
         ulShown = ulShown * 0.55 + inst * 0.45;
         setGauge(ulShown, 'ul');
@@ -1176,7 +1232,7 @@
         setSpeedSummary('Отдача: ' + fmtSpeed(avg) + ' Мбит/с', '');
         drawGraph(ulSeries, avg, '--ul');
       });
-      if (gen !== speedState.gen) return;
+      if (gen !== speedState.gen) return null;
       $('#mUp').textContent = fmtSpeed(ul.mbps);
       $('#mUlLoaded').textContent = 'под нагрузкой ' + fmtMs(ul.loaded.latency) + ' мс';
       setGauge(0, 'done');
@@ -1188,15 +1244,19 @@
         ping: idle.latency, jitter: idle.jitter,
         dlPing: dl.loaded.latency, dlJitter: dl.loaded.jitter,
         ulPing: ul.loaded.latency, ulJitter: ul.loaded.jitter,
-        durationMs: Math.round(performance.now() - t0)
+        durationMs: Math.round(performance.now() - t0),
+        service: 'speedtest-ru.ru',
+        download_samples: dlSeries.slice(),
+        upload_samples: ulSeries.slice()
       };
       var ip = speedState.ipInfo || {};
       var verdict = speedVerdict(result);
       lastSpeed = { result: result, ip: ip, server: speedState.server || null, verdict: verdict, time: result.time };
       renderSpeedResult(result, verdict);
       addHistory({
-        kind: 'speed', time: result.time,
+        kind: 'speed', service: 'speedtest-ru.ru', time: result.time,
         download: Math.round(result.download * 100) / 100,
+        download_samples: dlSeries.slice(), upload_samples: ulSeries.slice(),
         upload: Math.round(result.upload * 100) / 100,
         ping: Math.round(result.ping * 10) / 10,
         jitter: Math.round(result.jitter * 10) / 10,
@@ -1206,39 +1266,94 @@
       var msg = 'Готово: загрузка ' + fmtSpeed(result.download) + ' Мбит/с · отдача ' +
         fmtSpeed(result.upload) + ' Мбит/с · пинг ' + fmtMs(result.ping) + ' мс · оценка ' + verdict.letter;
       setSpeedSummary(msg, 'ok');
-      speedState.running = false;
-      speedState.mode = '';
-      stopGraphPulse();
-      resetSpeedButtons();
       saveSpeedResult(result).then(function (saved) {
-        if (gen !== speedState.gen) return;
+        if (gen !== speedState.gen) return null;
         if (saved) setSpeedSummary(msg + ' · результат отправлен на сервис', 'ok');
       });
+      return result;
     } catch (e) {
       if (gen === speedState.gen) {
         soundStop();
         resetGauge();
-        setSpeedSummary('Не удалось выполнить тест: ' + (e && e.message ? e.message : 'ошибка сети') + '. Проверьте интернет и повторите.', 'bad');
+        setSpeedSummary('Не удалось выполнить тест speedtest-ru.ru: ' + (e && e.message ? e.message : 'ошибка сети') + '. Проверьте интернет и повторите.', 'bad');
+        if (window.NetToolsErrors) window.NetToolsErrors.log('warn', 'network', 'speedtest-ru.ru: тест скорости не выполнен', { context: String(e && e.message ? e.message : e) });
+      }
+      return null;
+    }
+  }
+  async function runSpeedTest() {
+    if (speedState.running) return null;
+    var gen = ++speedState.gen;
+    speedState.running = true;
+    speedState.mode = 'ru';
+    var res = null;
+    try { res = await runRuCore(gen); } finally {
+      if (gen === speedState.gen) {
         speedState.running = false;
         speedState.mode = '';
         stopGraphPulse();
         resetSpeedButtons();
-        if (window.NetToolsErrors) window.NetToolsErrors.log('warn', 'network', 'speedtest-ru.ru: тест скорости не выполнен', { context: String(e && e.message ? e.message : e) });
       }
     }
+    return res;
+  }
+  async function runOoklaTest() {
+    if (speedState.running) return null;
+    var gen = ++speedState.gen;
+    speedState.running = true;
+    speedState.mode = 'ookla';
+    var res = null;
+    try { res = await runOoklaCore(gen); } finally {
+      if (gen === speedState.gen) {
+        speedState.running = false;
+        speedState.mode = '';
+        stopGraphPulse();
+        resetSpeedButtons();
+      }
+    }
+    return res;
+  }
+  // Два теста подряд: speedtest-ru.ru, затем speedtest.net. Оба результата и графика — в истории.
+  async function runBothTests() {
+    if (speedState.running) return null;
+    var gen = ++speedState.gen;
+    speedState.running = true;
+    speedState.mode = 'both';
+    var r1 = null, r2 = null;
+    try {
+      r1 = await runRuCore(gen);
+      if (gen !== speedState.gen) return null;
+      if (r1) await sleep(700);
+      if (gen !== speedState.gen) return null;
+      r2 = await runOoklaCore(gen);
+    } finally {
+      if (gen === speedState.gen) {
+        speedState.running = false;
+        speedState.mode = '';
+        stopGraphPulse();
+        soundStop();
+        resetSpeedButtons();
+        if (r1 && r2) {
+          setSpeedSummary('Оба теста завершены. speedtest-ru.ru: ' + fmtSpeed(r1.download) + ' / ' + fmtSpeed(r1.upload) +
+            ' Мбит/с, пинг ' + fmtMs(r1.ping) + ' мс. speedtest.net: ' + fmtSpeed(r2.download) + ' / ' + fmtSpeed(r2.upload) +
+            ' Мбит/с, пинг ' + fmtMs(r2.ping) + ' мс. Оба графика и результата сохранены в истории.', 'ok');
+        } else if (r1 || r2) {
+          setSpeedSummary((r1 ? 'speedtest-ru.ru завершён и сохранён. ' : '') +
+            (r2 ? 'speedtest.net завершён и сохранён. ' : '') +
+            (r1 ? '' : 'speedtest.net: тест не выполнен. ') + 'Проверьте журнал ошибок в настройках.', 'warn');
+        }
+      }
+    }
+    return { ru: r1, ookla: r2 };
   }
   $('#speedBtn').addEventListener('click', function () {
     if (speedState.running) stopSpeedTest();
-    else runSpeedTest();
+    else runBothTests();
   });
 
   // Вторая проверка — через speedtest.net (Ookla): сервер измеряет, статус опрашивается
   // каждые 350 мс, поэтому график и метрики обновляются в реальном времени.
-  async function runOoklaTest() {
-    if (speedState.running) return;
-    var gen = ++speedState.gen;
-    speedState.running = true;
-    speedState.mode = 'ookla';
+  async function runOoklaCore(gen) {
     var ob = $('#speedBtnOokla'), rb = $('#speedBtn');
     if (ob) { ob.textContent = 'ОСТАНОВИТЬ'; ob.classList.add('stop'); }
     if (rb) rb.disabled = true;
@@ -1262,7 +1377,7 @@
       var d = null, guard = 0, lastPhase = '';
       while (gen === speedState.gen) {
         await sleep(350);
-        if (gen !== speedState.gen) return;
+        if (gen !== speedState.gen) return null;
         var r = await fetch('/speedtest/status?id=' + encodeURIComponent(start.id), { cache: 'no-store' });
         d = await r.json();
         if (!d || (d.error && !d.phase)) throw new Error((d && d.error) || 'нет статуса теста');
@@ -1311,7 +1426,7 @@
         if (d.done) break;
         if (++guard > 220) throw new Error('сервер не ответил вовремя');
       }
-      if (gen !== speedState.gen) return;
+      if (gen !== speedState.gen) return null;
       if (d && d.error) throw new Error(d.error === 'timeout' ? 'сервер не успел завершить замер' : d.error);
       soundStop();
       stopGraphPulse();
@@ -1325,7 +1440,9 @@
         dlPing: Number(d.ping_ms) || 0, dlJitter: 0,
         ulPing: Number(d.ping_ms) || 0, ulJitter: 0,
         durationMs: Math.round(performance.now() - t0),
-        service: 'speedtest.net'
+        service: 'speedtest.net',
+        download_samples: (d.download_samples || []).slice(),
+        upload_samples: (d.upload_samples || []).slice()
       };
       var ip = speedState.ipInfo || {};
       var verdict = speedVerdict(result);
@@ -1340,14 +1457,14 @@
         jitter: Math.round(result.jitter * 10) / 10,
         isp: ip.isp || ip.org || '', city: ip.cityRu || ip.city || '', ip: ip.ip || '',
         server: srvName,
+        download_samples: (d.download_samples || []).slice(),
+        upload_samples: (d.upload_samples || []).slice(),
         letter: verdict.letter, cls: verdict.cls, status: 'ok'
       });
       var msg = 'speedtest.net · ' + srvName + ': загрузка ' + fmtSpeed(result.download) + ' Мбит/с · отдача ' +
         fmtSpeed(result.upload) + ' Мбит/с · пинг ' + fmtMs(result.ping) + ' мс · оценка ' + verdict.letter;
       setSpeedSummary(msg, 'ok');
-      speedState.running = false;
-      speedState.mode = '';
-      resetSpeedButtons();
+      return result;
     } catch (e) {
       if (gen === speedState.gen) {
         stopGraphPulse();
@@ -1356,10 +1473,8 @@
         var em = e && e.message ? e.message : 'ошибка сети';
         setSpeedSummary('speedtest.net: не удалось выполнить тест — ' + em + '. Проверьте адрес сервера ANWSC(A) в настройках и повторите.', 'bad');
         if (window.NetToolsErrors) window.NetToolsErrors.log('warn', 'server', 'speedtest.net: тест скорости не выполнен', { context: em });
-        speedState.running = false;
-        speedState.mode = '';
-        resetSpeedButtons();
       }
+      return null;
     }
   }
   (function () {
@@ -2457,7 +2572,10 @@
     showTab: showTab,
     renderHistory: renderHistory,
     historyKey: HKEY,
-    runOoklaTest: runOoklaTest
+    runOoklaTest: runOoklaTest,
+    runSpeedTest: runSpeedTest,
+    runBothTests: runBothTests,
+    setSpeedProfile: function (p) { speedState.profile = p || null; }
   };
 
   // ---------------- boot ----------------

@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 fn ver_after(text: &str, prefix: &str) -> Option<Vec<u32>> {
     let low = text.to_ascii_lowercase();
@@ -550,6 +550,305 @@ pub fn parse_circl(raw: &[u8], limit: usize) -> Vec<Value> {
     items.into_iter().take(limit).map(|(_, _, v)| v).collect()
 }
 
+
+fn clean_text(s: &str, max: usize) -> String {
+    let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    t.chars().take(max).collect()
+}
+
+fn sev_from_letter(c: &str) -> String {
+    match c.trim().chars().next().unwrap_or(' ') {
+        'C' | 'c' => "critical".into(),
+        'H' | 'h' => "high".into(),
+        'M' | 'm' => "medium".into(),
+        'L' | 'l' => "low".into(),
+        _ => "unknown".into(),
+    }
+}
+
+fn sev_from_score(score: f64) -> String {
+    match score {
+        s if s >= 9.0 => "critical".into(),
+        s if s >= 7.0 => "high".into(),
+        s if s >= 4.0 => "medium".into(),
+        s if s > 0.0 => "low".into(),
+        _ => "unknown".into(),
+    }
+}
+
+fn sort_and_cut(mut items: Vec<(f64, String, Value)>, limit: usize) -> Vec<Value> {
+    items.sort_by(|a, b| {
+        b.0.partial_cmp(&a.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.1.cmp(&a.1))
+    });
+    items.into_iter().take(limit).map(|(_, _, v)| v).collect()
+}
+
+/// todayscves.com: JSON поиска (`search.php?q=...`).
+pub fn parse_todayscves(raw: &[u8], limit: usize) -> Vec<Value> {
+    let Ok(v) = serde_json::from_slice::<Value>(raw) else {
+        return Vec::new();
+    };
+    let Some(arr) = v.get("results").and_then(|r| r.as_array()) else {
+        return Vec::new();
+    };
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    for r in arr {
+        let Some(id) = r.get("id").and_then(|x| x.as_str()) else { continue };
+        if !id.starts_with("CVE-") || !seen.insert(id.to_string()) {
+            continue;
+        }
+        let score = r.get("score").and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let mut sev = r.get("sev").and_then(|x| x.as_str()).map(sev_from_letter).unwrap_or_default();
+        if sev == "unknown" || sev.is_empty() {
+            sev = sev_from_score(score);
+        }
+        let published: String = r.get("pub").and_then(|x| x.as_str()).unwrap_or("").chars().take(10).collect();
+        let summary = clean_text(r.get("descr").and_then(|x| x.as_str()).unwrap_or(""), 260);
+        items.push((
+            score,
+            published.clone(),
+            json!({
+                "id": id,
+                "score": (score * 10.0).round() / 10.0,
+                "severity": sev,
+                "published": published,
+                "summary": summary,
+                "source": "todayscves.com",
+                "url": format!("https://www.cve.org/CVERecord?id={}", id),
+            }),
+        ));
+    }
+    sort_and_cut(items, limit)
+}
+
+/// secure.com/cve: HTML таблицы результатов поиска.
+pub fn parse_secure(html: &str, limit: usize) -> Vec<Value> {
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    for block in html.split("<tr class=\"cve-tbl-row\">").skip(1) {
+        let row = block.split("</tr>").next().unwrap_or(block);
+        let Some(hpos) = row.find("/cve/") else { continue };
+        let rest = &row[hpos + 5..];
+        let href: String = rest.chars().take_while(|c| *c != '"' && *c != '\'').collect();
+        let lower = href.to_ascii_lowercase();
+        if !lower.starts_with("cve-") {
+            continue;
+        }
+        let id = href.to_ascii_uppercase();
+        if !id.starts_with("CVE-") || !seen.insert(id.clone()) {
+            continue;
+        }
+        let mut sev = String::new();
+        if let Some(p) = row.find("cve-sev--") {
+            let s = &row[p + 9..];
+            sev = s.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_lowercase();
+        }
+        let mut score = 0.0f64;
+        if let Some(p) = row.find("cve-score") {
+            let s = &row[p..];
+            if let Some(gt) = s.find('>') {
+                let t = &s[gt + 1..];
+                let num: String = t.chars().skip_while(|c| c.is_whitespace()).take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+                score = num.parse::<f64>().unwrap_or(0.0);
+            }
+        }
+        if sev.is_empty() {
+            sev = sev_from_score(score);
+        }
+        let date = row
+            .find("cve-tbl-date\">")
+            .map(|p| {
+                let s = &row[p + 14..];
+                s.chars().take_while(|c| *c != '<').collect::<String>()
+            })
+            .unwrap_or_default();
+        let mut tech = String::new();
+        if let Some(p) = row.find("cve-tech-name\"") {
+            let s = &row[p..];
+            if let Some(t) = s.find("title=\"") {
+                let v = &s[t + 7..];
+                tech = v.chars().take_while(|c| *c != '"').collect::<String>();
+            }
+        }
+        let date_clean = clean_text(&date, 40);
+        let summary = if tech.is_empty() {
+            format!("Опубликовано: {}", date_clean)
+        } else {
+            format!("Технологии: {}. Опубликовано: {}", tech, date_clean)
+        };
+        items.push((
+            score,
+            date_clean.clone(),
+            json!({
+                "id": id,
+                "score": (score * 10.0).round() / 10.0,
+                "severity": sev,
+                "published": date_clean,
+                "summary": summary,
+                "source": "secure.com/cve",
+                "url": format!("https://www.secure.com/cve/{}", lower),
+            }),
+        ));
+    }
+    sort_and_cut(items, limit)
+}
+
+fn cveorg_metric_score(rec: &Value) -> (f64, String) {
+    let mut best = 0.0f64;
+    let mut sev = String::new();
+    let Some(metrics) = rec
+        .pointer("/containers/cna/metrics")
+        .and_then(|m| m.as_array())
+        .or_else(|| rec.pointer("/containers/adp/metrics").and_then(|m| m.as_array()))
+    else {
+        return (0.0, String::new());
+    };
+    for m in metrics {
+        for key in ["cvssV4_0", "cvssV3_1", "cvssV3_0", "cvssV2_0"] {
+            if let Some(c) = m.get(key) {
+                let s = c
+                    .get("baseScore")
+                    .and_then(|x| x.as_f64())
+                    .or_else(|| c.get("score").and_then(|x| x.as_f64()))
+                    .unwrap_or(0.0);
+                if s > best {
+                    best = s;
+                    if let Some(sv) = c.get("baseSeverity").and_then(|x| x.as_str()) {
+                        sev = sv.to_ascii_lowercase();
+                    } else {
+                        sev.clear();
+                    }
+                }
+            }
+        }
+    }
+    if sev.is_empty() && best > 0.0 {
+        sev = sev_from_score(best);
+    }
+    (best, sev)
+}
+
+/// cve.org: POST /restapiv1/search.
+pub fn parse_cveorg(raw: &[u8], limit: usize) -> Vec<Value> {
+    let Ok(v) = serde_json::from_slice::<Value>(raw) else {
+        return Vec::new();
+    };
+    let Some(arr) = v.get("data").and_then(|d| d.as_array()) else {
+        return Vec::new();
+    };
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    for h in arr {
+        let id = h
+            .get("_id")
+            .and_then(|x| x.as_str())
+            .or_else(|| h.pointer("/_source/cveMetadata/cveId").and_then(|x| x.as_str()))
+            .unwrap_or("");
+        if !id.starts_with("CVE-") || !seen.insert(id.to_string()) {
+            continue;
+        }
+        let rec = h.get("_source").unwrap_or(h);
+        let published: String = rec
+            .pointer("/cveMetadata/datePublished")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .chars()
+            .take(10)
+            .collect();
+        let mut summary = String::new();
+        if let Some(descs) = rec.pointer("/containers/cna/descriptions").and_then(|d| d.as_array()) {
+            let pick = descs
+                .iter()
+                .find(|x| x.get("lang").and_then(|l| l.as_str()) == Some("en"))
+                .or_else(|| descs.first());
+            if let Some(t) = pick.and_then(|x| x.get("value").and_then(|s| s.as_str())) {
+                summary = clean_text(t, 260);
+            }
+        }
+        let (score, sev) = cveorg_metric_score(rec);
+        items.push((
+            score,
+            published.clone(),
+            json!({
+                "id": id,
+                "score": (score * 10.0).round() / 10.0,
+                "severity": if sev.is_empty() { "unknown".to_string() } else { sev },
+                "published": published,
+                "summary": summary,
+                "source": "cve.org",
+                "url": format!("https://www.cve.org/CVERecord?id={}", id),
+            }),
+        ));
+    }
+    sort_and_cut(items, limit)
+}
+
+/// Объединяет результаты источников: дедупликация по CVE ID, сортировка по CVSS.
+pub fn merge_sources(lists: Vec<Vec<Value>>, limit: usize) -> Vec<Value> {
+    let mut by_id: HashMap<String, Value> = HashMap::new();
+    for list in lists {
+        for item in list {
+            let Some(id) = item.get("id").and_then(|x| x.as_str()).map(|s| s.to_string()) else {
+                continue;
+            };
+            match by_id.get_mut(&id) {
+                None => {
+                    by_id.insert(id, item);
+                }
+                Some(old) => {
+                    let os = old.get("score").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    let ns = item.get("score").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    if ns > os {
+                        old["score"] = json!(ns);
+                    }
+                    if old.get("summary").and_then(|x| x.as_str()).unwrap_or("").is_empty() {
+                        if let Some(s) = item.get("summary") {
+                            old["summary"] = s.clone();
+                        }
+                    }
+                    if old.get("severity").and_then(|x| x.as_str()).unwrap_or("unknown") == "unknown" {
+                        if let Some(s) = item.get("severity") {
+                            old["severity"] = s.clone();
+                        }
+                    }
+                    if old.get("published").and_then(|x| x.as_str()).unwrap_or("").is_empty() {
+                        if let Some(s) = item.get("published") {
+                            old["published"] = s.clone();
+                        }
+                    }
+                    if let Some(s) = item.get("source").and_then(|x| x.as_str()) {
+                        let prev = old.get("source").and_then(|x| x.as_str()).unwrap_or("");
+                        if !prev.contains(s) {
+                            let combined = if prev.is_empty() { s.to_string() } else { format!("{}, {}", prev, s) };
+                            old["source"] = json!(combined);
+                        }
+                    }
+                    if item.get("url").and_then(|x| x.as_str()).map(|u| u.contains("cve.org")).unwrap_or(false) {
+                        old["url"] = item["url"].clone();
+                    }
+                }
+            }
+        }
+    }
+    let mut items: Vec<Value> = by_id.into_values().collect();
+    items.sort_by(|a, b| {
+        let sa = a.get("score").and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let sb = b.get("score").and_then(|x| x.as_f64()).unwrap_or(0.0);
+        sb.partial_cmp(&sa)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                let da = a.get("published").and_then(|x| x.as_str()).unwrap_or("");
+                let db = b.get("published").and_then(|x| x.as_str()).unwrap_or("");
+                db.cmp(da)
+            })
+    });
+    items.truncate(limit);
+    items
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,5 +890,32 @@ mod tests {
         assert_eq!(list[0]["id"], "CVE-2024-0001");
         assert_eq!(list[0]["severity"], "critical");
         assert_eq!(list[1]["severity"], "medium");
+    }
+
+    #[test]
+    fn parses_new_cve_sources() {
+        let ts = br#"{"total":1,"results":[{"id":"CVE-2026-1000","pub":"2026-12-26","score":9.1,"sev":"C","descr":"Test issue in widget."}]}"#;
+        let a = parse_todayscves(ts, 5);
+        assert_eq!(a[0]["id"], "CVE-2026-1000");
+        assert_eq!(a[0]["severity"], "critical");
+        assert_eq!(a[0]["score"], 9.1);
+
+        let html = r#"<table><tbody><tr class="cve-tbl-row"><th class="cve-tbl-id"><a href="/cve/cve-2026-1234">CVE-2026-1234</a></th><td><span class="cve-sev cve-sev--high">HIGH</span></td><td class="cve-tbl-score"><span class="cve-score cve-sev--high">8.7</span></td><td><span class="cve-tech-name" title="Nginx">Nginx</span></td><td class="cve-tbl-date">Nov 11, 2026</td></tr></tbody></table>"#;
+        let b = parse_secure(html, 5);
+        assert_eq!(b[0]["id"], "CVE-2026-1234");
+        assert_eq!(b[0]["severity"], "high");
+        assert_eq!(b[0]["score"], 8.7);
+        assert!(b[0]["summary"].as_str().unwrap().contains("Nginx"));
+
+        let org = br#"{"data":[{"_id":"CVE-2024-6387","_source":{"cveMetadata":{"datePublished":"2024-07-01T10:00:00Z"},"containers":{"cna":{"descriptions":[{"lang":"en","value":"regreSSHion issue"}],"metrics":[{"cvssV3_1":{"baseScore":8.1,"baseSeverity":"HIGH"}}]}}}}]}"#;
+        let c = parse_cveorg(org, 5);
+        assert_eq!(c[0]["id"], "CVE-2024-6387");
+        assert_eq!(c[0]["score"], 8.1);
+        assert_eq!(c[0]["severity"], "high");
+        assert!(c[0]["summary"].as_str().unwrap().contains("regreSSHion"));
+
+        let merged = merge_sources(vec![a, b, c], 10);
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0]["id"], "CVE-2026-1000");
     }
 }

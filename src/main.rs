@@ -223,10 +223,15 @@ async fn proxy_upstream(
             content_type.unwrap_or_else(|| "application/json".to_string()),
         );
     }
+    let mut up_req = rb.body(Full::new(body))?;
     for (k, v) in extra_headers {
-        rb = rb.header(k, v);
+        if let (Ok(name), Ok(val)) = (
+            header::HeaderName::from_bytes(k.as_bytes()),
+            header::HeaderValue::from_str(&v),
+        ) {
+            up_req.headers_mut().insert(name, val);
+        }
     }
-    let up_req = rb.body(Full::new(body))?;
 
     let tcp = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host.as_str(), port)))
         .await
@@ -240,6 +245,61 @@ async fn proxy_upstream(
         let _ = conn.await;
     });
 
+    let resp = sender.send_request(up_req).await?;
+    let (parts, up_body) = resp.into_parts();
+    let bytes = Limited::new(up_body, MAX_UPSTREAM_BODY)
+        .collect()
+        .await?
+        .to_bytes();
+    let content_type = parts
+        .headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    Ok((parts.status, content_type, bytes))
+}
+
+// Обычный HTTP (без TLS) — только для локальных AI-серверов (Ollama, LM Studio).
+pub async fn proxy_upstream_http(
+    host: String,
+    port: u16,
+    path_and_query: String,
+    method: Method,
+    content_type: Option<String>,
+    body: Bytes,
+    extra_headers: Vec<(&'static str, String)>,
+) -> Result<(StatusCode, Option<String>, Bytes), BoxError> {
+    let host_header = format!("{}:{}", host, port);
+    let mut rb = Request::builder()
+        .method(method.clone())
+        .uri(path_and_query)
+        .header(header::HOST, host_header)
+        .header(header::ACCEPT, "application/json")
+        .header(header::ACCEPT_ENCODING, "identity")
+        .header(header::USER_AGENT, "NetTools Rust/2.0");
+    if method == Method::POST {
+        rb = rb.header(
+            header::CONTENT_TYPE,
+            content_type.unwrap_or_else(|| "application/json".to_string()),
+        );
+    }
+    let mut up_req = rb.body(Full::new(body))?;
+    for (k, v) in extra_headers {
+        if let (Ok(name), Ok(val)) = (
+            header::HeaderName::from_bytes(k.as_bytes()),
+            header::HeaderValue::from_str(&v),
+        ) {
+            up_req.headers_mut().insert(name, val);
+        }
+    }
+    let tcp = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host.as_str(), port)))
+        .await
+        .map_err(|_| "connect timeout")??;
+    let _ = tcp.set_nodelay(true);
+    let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp)).await?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
     let resp = sender.send_request(up_req).await?;
     let (parts, up_body) = resp.into_parts();
     let bytes = Limited::new(up_body, MAX_UPSTREAM_BODY)
@@ -946,9 +1006,40 @@ async fn handle_scan(body: Incoming, headers: &HeaderMap, state: &State) -> Resp
     )
 }
 
+fn url_enc(v: &str) -> String {
+    url::form_urlencoded::byte_serialize(v.as_bytes()).collect()
+}
+
+fn cve_src_error(source: &str, detail: &str) -> String {
+    format!("{}: {}", source, detail)
+}
+
+async fn cve_fetch(
+    state: &State,
+    label: &str,
+    host: &str,
+    path: String,
+    method: Method,
+    body: Bytes,
+    headers: Vec<(&'static str, String)>,
+) -> (String, Option<Vec<u8>>, Option<String>) {
+    let fut = proxy_upstream(state, host.to_string(), 443, path, method, Some("application/json".to_string()), body, headers);
+    match tokio::time::timeout(Duration::from_secs(12), fut).await {
+        Ok(Ok((status, _ct, bytes))) => {
+            if status.is_success() {
+                (label.to_string(), Some(bytes.to_vec()), None)
+            } else {
+                (label.to_string(), None, Some(cve_src_error(label, &format!("сервис вернул ошибку HTTP {}", status.as_u16()))))
+            }
+        }
+        Ok(Err(e)) => (label.to_string(), None, Some(cve_src_error(label, &format!("ошибка соединения: {}", e)))),
+        Err(_) => (label.to_string(), None, Some(cve_src_error(label, "сервис не ответил вовремя (таймаут)"))),
+    }
+}
+
 async fn handle_cve(state: &State, uri: Uri) -> Response<Full<Bytes>> {
     let Some(product) = query_param(uri.query().unwrap_or(""), "product") else {
-        return json_error("bad_product");
+        return json_body(json!({"error": "bad_product", "message": "не указан продукт для поиска CVE"}).to_string());
     };
     let p = product.trim().to_ascii_lowercase();
     if p.is_empty()
@@ -956,7 +1047,7 @@ async fn handle_cve(state: &State, uri: Uri) -> Response<Full<Bytes>> {
         || !p.contains('/')
         || !p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.'))
     {
-        return json_error("bad_product");
+        return json_body(json!({"error": "bad_product", "message": "некорректный продукт: укажите формат vendor/product латиницей"}).to_string());
     }
     {
         let cache = state.cve_cache.lock().await;
@@ -966,23 +1057,116 @@ async fn handle_cve(state: &State, uri: Uri) -> Response<Full<Bytes>> {
             }
         }
     }
-    let path = format!("/api/search/{}", p);
-    let fut = proxy_upstream(state, "cve.circl.lu".to_string(), 443, path, Method::GET, None, Bytes::new(), Vec::new());
-    match tokio::time::timeout(Duration::from_secs(25), fut).await {
-        Ok(Ok((_st, _ct, bytes))) => {
-            let items = vuln::parse_circl(&bytes, 12);
-            let body = json!({
-                "product": p,
-                "source": "CIRCL/NVD",
-                "count": items.len(),
-                "items": items,
-            })
-            .to_string();
-            state.cve_cache.lock().await.insert(p, (Instant::now(), body.clone()));
-            json_body(body)
+    let term = {
+        let mut parts = p.splitn(2, '/');
+        let a = parts.next().unwrap_or("");
+        let b = parts.next().unwrap_or("");
+        if a == b {
+            a.to_string()
+        } else {
+            format!("{} {}", a, b)
         }
-        _ => json_error("network"),
+    };
+    let enc_term = url_enc(&term);
+    let browser_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36".to_string();
+    let circl_path = format!("/api/search/{}", p);
+    let todays_path = format!("/search.php?q={}&page=1", enc_term);
+    let secure_path = format!("/cve/search?q={}", enc_term);
+    let cveorg_body = json!({
+        "query": term,
+        "from": 0,
+        "size": 8,
+        "sort": {"property": "", "order": ""}
+    })
+    .to_string();
+
+    let (r1, r2, r3, r4) = tokio::join!(
+        cve_fetch(state, "CIRCL/NVD", "cve.circl.lu", circl_path, Method::GET, Bytes::new(), vec![]),
+        cve_fetch(
+            state,
+            "todayscves.com",
+            "todayscves.com",
+            todays_path,
+            Method::GET,
+            Bytes::new(),
+            vec![
+                ("accept", "application/json".to_string()),
+                ("user-agent", browser_ua.clone()),
+            ],
+        ),
+        cve_fetch(
+            state,
+            "secure.com/cve",
+            "www.secure.com",
+            secure_path,
+            Method::GET,
+            Bytes::new(),
+            vec![
+                ("accept", "text/html,application/xhtml+xml".to_string()),
+                ("user-agent", browser_ua.clone()),
+            ],
+        ),
+        cve_fetch(
+            state,
+            "cve.org",
+            "www.cve.org",
+            "/restapiv1/search".to_string(),
+            Method::POST,
+            Bytes::from(cveorg_body),
+            vec![
+                ("accept", "application/json".to_string()),
+                ("origin", "https://www.cve.org".to_string()),
+                ("referer", "https://www.cve.org/".to_string()),
+                ("user-agent", browser_ua.clone()),
+            ],
+        ),
+    );
+
+    let mut lists: Vec<Vec<serde_json::Value>> = Vec::new();
+    let mut sources: Vec<serde_json::Value> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let mut any_ok = false;
+    let parsed: [(&str, Option<Vec<u8>>, Option<String>); 4] = [
+        (&r1.0, r1.1, r1.2),
+        (&r2.0, r2.1, r2.2),
+        (&r3.0, r3.1, r3.2),
+        (&r4.0, r4.1, r4.2),
+    ];
+    for (label, raw, err) in parsed {
+        if let Some(msg) = err {
+            errors.push(msg);
+            sources.push(json!({"name": label, "ok": false, "count": 0}));
+            continue;
+        }
+        let bytes = raw.unwrap_or_default();
+        let items = match label {
+            "CIRCL/NVD" => vuln::parse_circl(&bytes, 8),
+            "todayscves.com" => vuln::parse_todayscves(&bytes, 8),
+            "secure.com/cve" => vuln::parse_secure(&String::from_utf8_lossy(&bytes), 8),
+            _ => vuln::parse_cveorg(&bytes, 8),
+        };
+        any_ok = true;
+        sources.push(json!({"name": label, "ok": true, "count": items.len()}));
+        lists.push(items);
     }
+    let items = vuln::merge_sources(lists, 12);
+    let mut out = json!({
+        "product": p,
+        "source": "CIRCL/NVD, todayscves.com, secure.com/cve, cve.org",
+        "sources": sources,
+        "errors": errors,
+        "count": items.len(),
+        "items": items,
+    });
+    if !any_ok {
+        out["error"] = json!("all_sources_failed");
+        out["message"] = json!(format!("Не удалось получить данные CVE ни из одного источника. {}", errors.join("; ")));
+    }
+    let body = out.to_string();
+    if any_ok {
+        state.cve_cache.lock().await.insert(p, (Instant::now(), body.clone()));
+    }
+    json_body(body)
 }
 
 async fn handle(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Bytes>> {

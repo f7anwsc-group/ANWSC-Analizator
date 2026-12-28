@@ -4,7 +4,7 @@
   'use strict';
   var KEY = 'anwsc.settings.v1';
   var DEFAULTS = { theme: 'auto', accent: 'emerald', compact: false, motion: true, defaultTab: 'speed', errorCapture: true };
-  var TABS = { speed: 'Скорость', check: 'Хост', diag: 'Диагностика', site: 'Сайт', net: 'Сеть', integrations: 'API', history: 'История' };
+  var TABS = { speed: 'Скорость', check: 'Хост', diag: 'Диагностика', site: 'Сайт', net: 'Сеть', history: 'История' };
   var ACCENTS = { emerald: 'Изумрудный', cyan: 'Лазурный', violet: 'Фиолетовый', amber: 'Янтарный', rose: 'Розовый' };
   var settings = {};
   var lastCheck = null;
@@ -36,7 +36,10 @@
         if (typeof raw.compact === 'boolean') out.compact = raw.compact;
         if (typeof raw.motion === 'boolean') out.motion = raw.motion;
         if (typeof raw.errorCapture === 'boolean') out.errorCapture = raw.errorCapture;
-        if (typeof raw.defaultTab === 'string' && TABS[raw.defaultTab]) out.defaultTab = raw.defaultTab;
+        if (typeof raw.defaultTab === 'string') {
+          if (TABS[raw.defaultTab]) out.defaultTab = raw.defaultTab;
+          else if (raw.defaultTab === 'integrations') out.defaultTab = 'speed';
+        }
       }
     } catch (e) {}
     return out;

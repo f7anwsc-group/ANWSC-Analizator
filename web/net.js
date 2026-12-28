@@ -141,7 +141,7 @@
     return '<div class="vuln-box"><div class="vuln-head"><b>Уязвимости открытых портов</b> ' +
       '<span class="chip ' + (SEV_TONE[v.level] || 'info') + '">риск: ' + h.esc(SEV_LABEL[v.level] || v.level) + ' (' + (v.score || 0) + ')</span> ' +
       '<span class="muted small">найдено: ' + v.total + '</span></div>' +
-      '<div class="muted small">Оценка по баннерам/версиям, TLS, HTTP-заголовкам и активным пробам. «CVE онлайн» ищет известные CVE продукта в базе CIRCL (может быть много записей — сверяйте версию). <button class="pill small" type="button" data-ai-scan="1">AI-анализ</button></div>' +
+      '<div class="muted small">Оценка по баннерам/версиям, TLS, HTTP-заголовкам и активным пробам. «CVE онлайн» ищет известные CVE продукта в базах CIRCL/NVD, todayscves.com, secure.com/cve и cve.org (может быть много записей — сверяйте версию). <button class="pill small" type="button" data-ai-scan="1">AI-анализ</button></div>' +
       items + '</div>';
   }
 
@@ -149,11 +149,15 @@
   var CVE_CACHE_MS = 10 * 60 * 1000;
   function renderCves(q, d, cached) {
     var items = d && d.items || [];
-    if (!items.length) return '<div class="muted small">CVE для «' + h.esc(q) + '» не найдено.</div>';
-    return '<div class="muted small">Найдено в CIRCL: ' + items.length + ' (топ по CVSS)' + (cached ? ' · из кэша' : '') + '</div>' + items.map(function (c) {
+    var srcs = (d.sources || []).map(function (s) { return s.name + (s.ok ? ' (' + (s.count || 0) + ')' : ' — недоступен'); }).join(', ') || d.source || 'CIRCL/NVD, todayscves.com, secure.com/cve, cve.org';
+    var errs = (d.errors || []);
+    var head = '<div class="muted small">Базы: ' + h.esc(srcs) + (cached ? ' · из кэша' : '') + '</div>' +
+      (errs.length ? '<div class="muted small">Ошибки источников: ' + h.esc(errs.join('; ')) + '</div>' : '');
+    if (!items.length) return head + '<div class="muted small">CVE для «' + h.esc(q) + '» не найдено.</div>';
+    return head + '<div class="muted small">Найдено CVE: ' + items.length + ' (топ по CVSS)</div>' + items.map(function (c) {
       return '<div class="cve-row"><span class="chip ' + (SEV_TONE[c.severity] || 'info') + '">' + h.esc(c.score != null ? c.score : '—') + '</span> ' +
         '<a href="' + h.esc(c.url) + '" target="_blank" rel="noopener" class="mono">' + h.esc(c.id) + '</a> ' +
-        '<span class="muted small">' + h.esc(c.published || '') + '</span><div class="cve-sum">' + h.esc(c.summary || '') + '</div></div>';
+        '<span class="muted small">' + h.esc(c.published || '') + (c.source ? ' · ' + h.esc(c.source) : '') + '</span><div class="cve-sum">' + h.esc(c.summary || '') + '</div></div>';
     }).join('');
   }
   function loadCves(btn) {
@@ -176,13 +180,17 @@
     fetch('/cve?product=' + encodeURIComponent(q), init).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, d: d }; }); }).then(function (res) {
       var d = res.d || {};
       if (!res.ok || d.error) {
-        out.innerHTML = '<div class="muted small">Не удалось получить CVE: ' + h.esc(d.error || ('http ' + res.status)) + '</div>';
+        var em = d.message || d.error || ('HTTP ' + res.status);
+        if (em === 'bad_product') em = 'некорректный продукт для поиска CVE';
+        else if (em === 'network') em = 'сервер ANWSC(A) не смог связаться с базами CVE — проверьте интернет на сервере';
+        else if (em === 'all_sources_failed') em = 'все базы CVE недоступны, повторите позже';
+        out.innerHTML = '<div class="muted small">Не удалось получить CVE: ' + h.esc(em) + '</div>';
         return;
       }
       cveCache[q] = { t: Date.now(), d: d };
       out.innerHTML = renderCves(q, d, false);
     }).catch(function (e) {
-      out.innerHTML = '<div class="muted small">' + (e && e.name === 'AbortError' ? 'CVE: превышен таймаут запроса.' : 'Нет связи с сервером.') + '</div>';
+      out.innerHTML = '<div class="muted small">' + (e && e.name === 'AbortError' ? 'CVE: превышен таймаут запроса. Проверьте соединение с сервером ANWSC(A) и повторите.' : 'Нет связи с сервером ANWSC(A). Проверьте адрес сервера в настройках.') + '</div>';
     }).then(function () {
       clearTimeout(timer);
       delete btn.dataset.busy;

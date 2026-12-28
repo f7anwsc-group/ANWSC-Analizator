@@ -54,10 +54,6 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 6.5h4a3 3 0 0 1 3 3V14M14 20.5h-4a3 3 0 0 1-3-3V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <span>Сеть</span>
     </button>
-    <button class="tab" data-tab="integrations" type="button">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1M14 11a5 5 0 0 0-7.1 0l-2 2A5 5 0 0 0 12 20.1l1.1-1.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <span>API</span>
-    </button>
     <button class="tab" data-tab="history" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <span>История</span>
@@ -124,7 +120,7 @@
           <button id="speedBtn" class="primary" type="button">НАЧАТЬ ТЕСТ</button>
           <button id="speedBtnOokla" class="primary secondary-speed" type="button">ТЕСТ SPEEDTEST.NET</button>
         </div>
-        <div id="speedStatus" class="status">«Начать тест» — методика speedtest-ru.ru (4 потока загрузки, 3 отдачи, 15 с). «Тест speedtest.net» — вторая независимая проверка через ближайший сервер Ookla с живым графиком. Оба замера идут из приложения.</div>
+        <div id="speedStatus" class="status">«Начать тест» запускает два замера подряд: сначала методика speedtest-ru.ru (4 потока загрузки, 3 отдачи, 15 с), затем speedtest.net (Ookla) по ближайшему серверу. Оба графика и результата сохраняются в истории. Кнопка «Тест speedtest.net» запускает только Ookla.</div>
 
         <div id="speedResult" class="result-box" hidden>
           <div class="result-heading">Результат замера</div>
@@ -411,7 +407,95 @@
     </section>
 
     <!-- ================= ВНЕШНИЕ СЕРВИСЫ И API ================= -->
-    <section id="tab-integrations" class="panel" hidden>
+
+
+    <!-- ================= НАСТРОЙКИ ================= -->
+    <section id="tab-settings" class="panel" hidden>
+      <div class="settings-head">
+        <button id="settingsBack" class="pill small" type="button">← Назад</button>
+        <div><div class="settings-title">Настройки</div><div class="muted small">Оформление, API-сервисы, AI-агенты и чат — всё сохраняется на этом устройстве</div></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Оформление</div>
+        <p class="muted small">Тема и акцент применяются сразу и сохраняются на этом устройстве.</p>
+        <div class="field">
+          <span class="label">Тема</span>
+          <div class="pills" id="setTheme" role="group" aria-label="Тема оформления">
+            <button class="pill" type="button" data-theme-opt="auto">Авто</button>
+            <button class="pill" type="button" data-theme-opt="dark">Тёмная</button>
+            <button class="pill" type="button" data-theme-opt="light">Светлая</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Акцентный цвет</span>
+          <div class="pills accent-pills" id="setAccent" role="group" aria-label="Акцентный цвет">
+            <button class="pill accent-pill" type="button" data-accent-opt="emerald"><i style="background:#2fe0a0"></i>Изумруд</button>
+            <button class="pill accent-pill" type="button" data-accent-opt="cyan"><i style="background:#22c1f0"></i>Лазурь</button>
+            <button class="pill accent-pill" type="button" data-accent-opt="violet"><i style="background:#a77bff"></i>Фиолет</button>
+            <button class="pill accent-pill" type="button" data-accent-opt="amber"><i style="background:#f5b942"></i>Янтарь</button>
+            <button class="pill accent-pill" type="button" data-accent-opt="rose"><i style="background:#ff6b8b"></i>Роза</button>
+          </div>
+        </div>
+        <div class="settings-toggles">
+          <label class="switch-row"><input id="setCompact" type="checkbox"><span class="switch"></span><span><b>Компактный режим</b><small class="muted">меньше отступов — больше данных на экране</small></span></label>
+          <label class="switch-row"><input id="setMotion" type="checkbox"><span class="switch"></span><span><b>Анимации интерфейса</b><small class="muted">плавные переходы и эффекты</small></span></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Удобство и данные</div>
+        <div class="field">
+          <label for="setDefaultTab">Вкладка при запуске</label>
+          <select id="setDefaultTab" class="api-select">
+            <option value="speed">Скорость</option>
+            <option value="check">Хост</option>
+            <option value="diag">Диагностика</option>
+            <option value="site">Сайт</option>
+            <option value="net">Сеть</option>
+            <option value="history">История</option>
+          </select>
+        </div>
+        <label class="switch-row"><input id="setErrorCapture" type="checkbox"><span class="switch"></span><span><b>Захватывать ошибки приложения</b><small class="muted">журнал JS-ошибок, промисов, сети и HTTP 5xx</small></span></label>
+        <div class="btn-row settings-actions">
+          <button id="setOpenServer" class="pill small" type="button">Адрес сервера</button>
+          <button id="setClearScan" class="pill small" type="button">Удалить сохранённый скан</button>
+          <button id="setClearHistory" class="pill small" type="button">Очистить историю</button>
+          <button id="setExport" class="pill small" type="button">Экспорт настроек и отчёта</button>
+          <button id="setReset" class="pill small danger" type="button">Сбросить настройки</button>
+        </div>
+        <div class="settings-meta"><span id="setStorage" class="muted small"></span><span id="setVersion" class="muted small"></span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Самодиагностика</div>
+        <p class="muted small">Проверяет хранилище, сеть, сервер ANWSC(A), Service Worker, графики, WebCrypto, модули и журнал ошибок. Результаты помогут понять причину сбоя.</p>
+        <button id="selfCheckBtn" class="pill primary-small" type="button">ПРОВЕРИТЬ ПРИЛОЖЕНИЕ</button>
+        <div id="selfCheckOut" class="selfcheck-out"></div>
+      </div>
+
+      <div class="card" id="errorCard">
+        <div class="error-head">
+          <div class="card-title">Анализатор ошибок приложения</div>
+          <span id="errorChip" class="chip ok">чисто</span>
+        </div>
+        <p class="muted small">Автоматически перехватывает ошибки JavaScript, необработанные промисы, сбои сети и ответы 5xx, группирует по причинам и предлагает решение. Журнал хранится только на этом устройстве.</p>
+        <div id="errorStats" class="check-stats mini"></div>
+        <div class="graph-wrap">
+          <div class="graph-head"><span>События по времени</span><span class="muted small">ошибки · предупреждения · инфо</span></div>
+          <canvas id="errorGraph" height="140"></canvas>
+        </div>
+        <div id="errorUpdated" class="muted small"></div>
+        <div class="btn-row error-actions">
+          <button id="errorRefresh" class="pill small" type="button">Обновить анализ</button>
+          <button id="errorCopy" class="pill small" type="button">Копировать отчёт</button>
+          <button id="errorExport" class="pill small" type="button">Скачать JSON</button>
+          <button id="errorClear" class="pill small danger" type="button">Очистить журнал</button>
+        </div>
+        <div class="wifi-sub">Что нашёл анализатор</div>
+        <div id="errorGroups" class="err-groups"></div>
+        <div class="wifi-sub">Последние события</div>
+        <div id="errorLog" class="err-log"></div>
+      </div>
       <div class="card">
         <div class="card-title">Проверка внешними сервисами</div>
         <p class="muted small">Сторонние сервисы открываются отдельно и могут использовать собственные методы, ограничения и пользовательские данные. Встроенные проверки сбоев Detector404/Downdetector — во вкладке «Сайт».</p>
@@ -499,95 +583,22 @@
         <div class="muted small">Разрешённые хосты AI: OpenAI, DeepSeek, OpenRouter, Groq, Mistral, xAI, Together, Perplexity, Google Gemini (OpenAI-совместимый режим). Для других хостов запустите сервер с ANWSC_AI_ALLOW_ANY=1. Не отправляйте пароли и персональные данные; ответы модели могут содержать ошибки.</div>
       </div>
       <p class="note">API-ключи не отправляются на сервер ANWSC(A) в открытом виде для хранения: сервер лишь транзитом передаёт их выбранному провайдеру. Запросы к VirusTotal и AI идут через локальный сервер ANWSC(A), поэтому работают в Android-приложении и при отсутствии CORS. Проверка VirusTotal не загружает файлы и не запускает сканирование.</p>
-    </section>
+    
 
-    <!-- ================= НАСТРОЙКИ ================= -->
-    <section id="tab-settings" class="panel" hidden>
-      <div class="settings-head">
-        <button id="settingsBack" class="pill small" type="button">← Назад</button>
-        <div><div class="settings-title">Настройки</div><div class="muted small">Всё сохраняется на этом устройстве</div></div>
-      </div>
-      <div class="card">
-        <div class="card-title">Оформление</div>
-        <p class="muted small">Тема и акцент применяются сразу и сохраняются на этом устройстве.</p>
+      <div class="card" id="aiChatCard">
+        <div class="card-title">AI-чат · Claude Code, LM Studio, Ollama и другие</div>
+        <p class="muted small">Выберите провайдера и модель в блоке AI-настроек выше, укажите токен или API-ключ (для LM Studio и Ollama локальный ключ можно оставить пустым). Чат использует выбранные выше параметры и тот же токен. Сообщения хранятся только на этом устройстве.</p>
+        <div id="aiChatLog" class="ai-chat-log"><div class="muted small">Начните диалог: задайте вопрос о сети, безопасности, коде или попросите объяснить результат скана.</div></div>
         <div class="field">
-          <span class="label">Тема</span>
-          <div class="pills" id="setTheme" role="group" aria-label="Тема оформления">
-            <button class="pill" type="button" data-theme-opt="auto">Авто</button>
-            <button class="pill" type="button" data-theme-opt="dark">Тёмная</button>
-            <button class="pill" type="button" data-theme-opt="light">Светлая</button>
-          </div>
+          <label for="aiChatInput">Сообщение для AI</label>
+          <textarea id="aiChatInput" class="mono" rows="2" placeholder="Например: объясни простыми словами, что такое bufferbloat" spellcheck="false"></textarea>
         </div>
-        <div class="field">
-          <span class="label">Акцентный цвет</span>
-          <div class="pills accent-pills" id="setAccent" role="group" aria-label="Акцентный цвет">
-            <button class="pill accent-pill" type="button" data-accent-opt="emerald"><i style="background:#2fe0a0"></i>Изумруд</button>
-            <button class="pill accent-pill" type="button" data-accent-opt="cyan"><i style="background:#22c1f0"></i>Лазурь</button>
-            <button class="pill accent-pill" type="button" data-accent-opt="violet"><i style="background:#a77bff"></i>Фиолет</button>
-            <button class="pill accent-pill" type="button" data-accent-opt="amber"><i style="background:#f5b942"></i>Янтарь</button>
-            <button class="pill accent-pill" type="button" data-accent-opt="rose"><i style="background:#ff6b8b"></i>Роза</button>
-          </div>
+        <div class="btn-row">
+          <button id="aiChatSend" class="pill primary-small" type="button">ОТПРАВИТЬ</button>
+          <button id="aiChatClear" class="pill small" type="button">Очистить чат</button>
+          <button id="aiChatScan" class="pill small" type="button">Добавить последний скан</button>
         </div>
-        <div class="settings-toggles">
-          <label class="switch-row"><input id="setCompact" type="checkbox"><span class="switch"></span><span><b>Компактный режим</b><small class="muted">меньше отступов — больше данных на экране</small></span></label>
-          <label class="switch-row"><input id="setMotion" type="checkbox"><span class="switch"></span><span><b>Анимации интерфейса</b><small class="muted">плавные переходы и эффекты</small></span></label>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">Удобство и данные</div>
-        <div class="field">
-          <label for="setDefaultTab">Вкладка при запуске</label>
-          <select id="setDefaultTab" class="api-select">
-            <option value="speed">Скорость</option>
-            <option value="check">Хост</option>
-            <option value="diag">Диагностика</option>
-            <option value="site">Сайт</option>
-            <option value="net">Сеть</option>
-            <option value="integrations">API</option>
-            <option value="history">История</option>
-          </select>
-        </div>
-        <label class="switch-row"><input id="setErrorCapture" type="checkbox"><span class="switch"></span><span><b>Захватывать ошибки приложения</b><small class="muted">журнал JS-ошибок, промисов, сети и HTTP 5xx</small></span></label>
-        <div class="btn-row settings-actions">
-          <button id="setOpenServer" class="pill small" type="button">Адрес сервера</button>
-          <button id="setClearScan" class="pill small" type="button">Удалить сохранённый скан</button>
-          <button id="setClearHistory" class="pill small" type="button">Очистить историю</button>
-          <button id="setExport" class="pill small" type="button">Экспорт настроек и отчёта</button>
-          <button id="setReset" class="pill small danger" type="button">Сбросить настройки</button>
-        </div>
-        <div class="settings-meta"><span id="setStorage" class="muted small"></span><span id="setVersion" class="muted small"></span></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">Самодиагностика</div>
-        <p class="muted small">Проверяет хранилище, сеть, сервер ANWSC(A), Service Worker, графики, WebCrypto, модули и журнал ошибок. Результаты помогут понять причину сбоя.</p>
-        <button id="selfCheckBtn" class="pill primary-small" type="button">ПРОВЕРИТЬ ПРИЛОЖЕНИЕ</button>
-        <div id="selfCheckOut" class="selfcheck-out"></div>
-      </div>
-
-      <div class="card" id="errorCard">
-        <div class="error-head">
-          <div class="card-title">Анализатор ошибок приложения</div>
-          <span id="errorChip" class="chip ok">чисто</span>
-        </div>
-        <p class="muted small">Автоматически перехватывает ошибки JavaScript, необработанные промисы, сбои сети и ответы 5xx, группирует по причинам и предлагает решение. Журнал хранится только на этом устройстве.</p>
-        <div id="errorStats" class="check-stats mini"></div>
-        <div class="graph-wrap">
-          <div class="graph-head"><span>События по времени</span><span class="muted small">ошибки · предупреждения · инфо</span></div>
-          <canvas id="errorGraph" height="140"></canvas>
-        </div>
-        <div id="errorUpdated" class="muted small"></div>
-        <div class="btn-row error-actions">
-          <button id="errorRefresh" class="pill small" type="button">Обновить анализ</button>
-          <button id="errorCopy" class="pill small" type="button">Копировать отчёт</button>
-          <button id="errorExport" class="pill small" type="button">Скачать JSON</button>
-          <button id="errorClear" class="pill small danger" type="button">Очистить журнал</button>
-        </div>
-        <div class="wifi-sub">Что нашёл анализатор</div>
-        <div id="errorGroups" class="err-groups"></div>
-        <div class="wifi-sub">Последние события</div>
-        <div id="errorLog" class="err-log"></div>
+        <div id="aiChatStatus" class="muted small"></div>
       </div>
     </section>
 
@@ -613,7 +624,7 @@
     </section>
   </main>
 
-  <footer class="foot">ANWSC(A) · скорость — speedtest-ru.ru · проверки — check-host.net · сбои — Detector404 и Downdetector · API — 2ip.io, VirusTotal и AI</footer>
+  <footer class="foot">ANWSC(A) · скорость — speedtest-ru.ru · проверки — check-host.net · сбои — Detector404 и Downdetector · AI-сервисы и API — в «Настройках»</footer>
 </div>
 
 <div id="toast" class="toast" hidden></div>

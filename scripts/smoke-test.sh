@@ -32,9 +32,10 @@ for f in / /index.html /styles.css /app.js /diag.js /sound.js /cap.js /capui.js 
   expect_eq "GET $f" "$code" "200"
 done
 INDEX="$(curl -s -m 3 "$BASE/")"
-expect_contains "вкладка API в разметке" "$INDEX" 'data-tab="integrations"'
-expect_contains "секция API в разметке" "$INDEX" 'id="tab-integrations"'
-expect_contains "карточка API в разметке" "$INDEX" 'id="apiCard"'
+expect_eq "отдельной вкладки API нет" "$(printf '%s' "$INDEX" | grep -c 'data-tab="integrations"' || true)" "0"
+expect_contains "карточка API перенесена в настройки" "$INDEX" 'id="apiCard"'
+expect_contains "AI-чат перенесён в настройки" "$INDEX" 'id="aiChatCard"'
+expect_contains "поле ввода сообщения AI-чата" "$INDEX" 'id="aiChatInput"'
 expect_eq "карточка API не дублируется" "$(printf '%s' "$INDEX" | grep -o 'id="apiCard"' | wc -l | tr -d ' ')" "1"
 expect_contains "выбор типа VirusTotal и хеш" "$INDEX" 'value="files"'
 expect_contains "отдельная кнопка настроек в разметке" "$INDEX" 'id="settingsBtn"'
@@ -98,8 +99,14 @@ expect_contains "прокси к detector404.ru разрешён" "$D404" 'class
 echo "== уязвимости"
 expect_contains "скан возвращает блок vulns" "$SCAN" '"vulns"'
 expect_contains "скан возвращает уровень риска" "$SCAN" '"level"'
-expect_contains "CVE-поиск (CIRCL/NVD)" "$(curl -s -m 30 "$BASE/cve?product=nginx%2Fnginx" || true)" '"source":"CIRCL/NVD"'
-expect_contains "CVE: плохой продукт" "$(curl -s -m 5 "$BASE/cve?product=bad")" '"error":"bad_product"'
+CVEOUT="$(curl -s -m 30 "$BASE/cve?product=nginx%2Fnginx" || true)"
+expect_contains "CVE-поиск: все базы в sources" "$CVEOUT" '"sources"'
+expect_contains "CVE-поиск: CIRCL/NVD" "$CVEOUT" 'CIRCL/NVD'
+expect_contains "CVE-поиск: todayscves.com" "$CVEOUT" 'todayscves.com'
+expect_contains "CVE-поиск: secure.com/cve" "$CVEOUT" 'secure.com/cve'
+expect_contains "CVE-поиск: cve.org" "$CVEOUT" 'cve.org'
+expect_contains "CVE-поиск: список источников" "$CVEOUT" '"source":"CIRCL/NVD, todayscves.com, secure.com/cve, cve.org"'
+expect_contains "CVE: плохой продукт" "$(curl -s -m 5 "$BASE/cve?product=bad")" '"message":"некорректный продукт'
 expect_eq "CVE: POST -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$BASE/cve?product=nginx/nginx")" "405"
 
 echo "== Wi-Fi аудит"
@@ -134,6 +141,12 @@ expect_contains "/ai: пустые сообщения" "$(curl -s -m 5 -X POST -
 expect_contains "/ai: проверка хоста разрешена" "$(curl -s -m 5 "$BASE/ai/check?base=https%3A%2F%2Fapi.openai.com%2Fv1")" '"allowed":true'
 expect_contains "/ai: проверка чужого хоста" "$(curl -s -m 5 "$BASE/ai/check?base=https%3A%2F%2Fevil.example%2Fv1")" '"error":"host_not_allowed"'
 expect_contains "/ai: неверный base" "$(curl -s -m 5 -X POST -d '{"base":"http://api.openai.com/v1","model":"m","apiKey":"k","messages":[{"role":"user","content":"hi"}]}' "$BASE/ai")" '"error":"bad_base"'
+expect_contains "/ai: Anthropic/Claude Code разрешён" "$(curl -s -m 5 "$BASE/ai/check?base=https%3A%2F%2Fapi.anthropic.com")" '"allowed":true'
+expect_contains "/ai: Ollama localhost разрешён" "$(curl -s -m 5 "$BASE/ai/check?base=http%3A%2F%2F127.0.0.1%3A11434")" '"allowed":true'
+expect_contains "/ai: LM Studio в локальной сети разрешён" "$(curl -s -m 5 "$BASE/ai/check?base=http%3A%2F%2F192.168.1.5%3A1234%2Fv1")" '"allowed":true'
+expect_contains "/ai: Ollama без ключа не требует no_key" "$(curl -s -m 8 -X POST -d '{"provider":"ollama","base":"http://127.0.0.1:1","model":"llama3.1","apiKey":"","messages":[{"role":"user","content":"hi"}]}' "$BASE/ai")" '"error":"network"'
+expect_contains "/ai: Anthropic без ключа -> no_key" "$(curl -s -m 5 -X POST -d '{"provider":"anthropic","base":"https://api.anthropic.com","model":"claude-sonnet-4-5","apiKey":"","messages":[{"role":"user","content":"hi"}]}' "$BASE/ai")" '"error":"no_key"'
+expect_contains "/ai: ошибки на русском языке" "$(curl -s -m 5 -X POST -d '{"base":"https://api.openai.com/v1","model":"m","apiKey":"","messages":[{"role":"user","content":"hi"}]}' "$BASE/ai")" 'Укажите API-ключ или токен'
 expect_contains "/ai: слишком длинный запрос" "$(curl -s -m 5 -X POST -d "{\"base\":\"https://api.openai.com/v1\",\"model\":\"m\",\"apiKey\":\"k\",\"messages\":[{\"role\":\"user\",\"content\":\"$(printf 'a%.0s' $(seq 1 61000))\"}]}" "$BASE/ai")" '"error":"too_long"'
 
 echo "== speedtest.net (вторая проверка скорости, живой статус)"

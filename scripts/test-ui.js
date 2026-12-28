@@ -86,6 +86,7 @@ const AI = { model: 'test-model', choices: [{ message: { role: 'assistant', cont
 const WIFI_STATUS = { ok: true, root: false, cap_net_raw: false, tools: { aircrack_ng: { version: 'Aircrack-ng 1.7' }, wifit3_repo: true }, wireless_interfaces: [], can_crack: true, can_capture: false, note: 'test' };
 
 const fetchLog = [];
+const fetchCalls = [];
 const wrap = (r) => {
   if (!r.headers) r.headers = { get() { return 'application/json'; } };
   if (!r.clone) r.clone = () => wrap({ ok: r.ok, status: r.status, json: r.json, text: r.text, headers: r.headers });
@@ -95,7 +96,14 @@ const mkRes = (obj) => { const t = JSON.stringify(obj); return wrap({ ok: true, 
 const fetch = async (url, opts) => {
   const u = String(url);
   fetchLog.push(u);
+  fetchCalls.push({ url: u, opts: opts || {} });
   if (u.endsWith('/health')) return mkRes({ ok: true });
+  if (u.includes('speedtest-ru.ru/backend/ping')) return wrap({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(0), json: async () => ({}), text: async () => '' });
+  if (u.includes('speedtest-ru.ru/backend/download')) return wrap({ ok: true, status: 200, body: { getReader() { let sent = 0; return { read: async () => { await sleep(12); if (sent < 2) { sent++; return { done: false, value: new Uint8Array(64 * 1024) }; } return { done: true }; }, cancel: async () => {} }; } }, json: async () => ({}), text: async () => '' });
+  if (u.includes('speedtest-ru.ru/backend/session')) return mkRes({ token: 'test-token' });
+  if (u.includes('speedtest-ru.ru/backend/result')) return mkRes({ ok: true });
+  if (u.includes('speedtest-ru.ru/backend/ip')) return mkRes(IP2);
+  if (u.includes('speedtest-ru.ru/backend/servers')) return mkRes([{ name: 'RuServer', sponsor: 'RuISP' }]);
   if (u.includes('/speedtest/status')) return mkRes({ ok: true, id: 'st-test', service: 'speedtest.net', phase: 'done', done: true, error: null, ping_ms: 12.5, jitter_ms: 1.2, server: { id: '1', name: 'Moscow', sponsor: 'Test ISP', country: 'Russia' }, download_mbps: 88.8, upload_mbps: 33.3, download_samples: [40, 80, 92], upload_samples: [25, 34, 36], down_secs: 10, up_secs: 8 });
   if (u.endsWith('/speedtest')) return mkRes({ ok: true, id: 'st-test', service: 'speedtest.net' });
   if (u.includes('/scan')) return mkRes(SCAN);
@@ -106,6 +114,16 @@ const fetch = async (url, opts) => {
   if (u.includes('/wifi/status')) return mkRes(WIFI_STATUS);
   return mkRes({});
 };
+class FakeXHR {
+  constructor() { this.upload = {}; this.status = 0; this._aborted = false; }
+  open(method, url) { this.method = method; this.url = url; }
+  setRequestHeader() {}
+  send(blob) {
+    setTimeout(() => { if (this._aborted) return; if (this.upload.onprogress) this.upload.onprogress({ loaded: (blob && blob.size) || 1024 }); }, 8);
+    setTimeout(() => { if (this._aborted) return; this.status = 200; if (this.onload) this.onload(); if (this.onloadend) this.onloadend(); }, 16);
+  }
+  abort() { if (this._aborted) return; this._aborted = true; if (this.onabort) this.onabort(); if (this.onloadend) this.onloadend(); }
+}
 
 const g = globalThis;
 function def(k, v) { try { Object.defineProperty(g, k, { value: v, writable: true, configurable: true }); } catch (e) {} }
@@ -128,6 +146,7 @@ def('IntersectionObserver', class IntersectionObserver { observe() {} unobserve(
 def('CustomEvent', class CustomEvent { constructor(type, opts) { this.type = type; this.detail = opts && opts.detail; } });
 def('Event', class Event { constructor(type) { this.type = type; } preventDefault() {} });
 def('FormData', class FormData { append() {} });
+def('XMLHttpRequest', FakeXHR);
 def('Image', class Image { set src(v) { if (this.onload) this.onload(); } });
 g.addEventListener = () => {}; g.removeEventListener = () => {};
 
@@ -143,9 +162,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   console.log('== загрузка модулей');
   check('все скрипты загружаются без ошибок', loadErrors.length === 0, loadErrors.join(' | '));
   const html = fs.readFileSync(root + 'index.html', 'utf8');
-  check('вкладка API и карточка API в разметке', /data-tab="integrations"/.test(html) && /id="tab-integrations"/.test(html) && /id="apiCard"/.test(html));
+  check('API-сервисы и AI перенесены в настройки, отдельной вкладки API нет', !/data-tab="integrations"/.test(html) && !/id="tab-integrations"/.test(html) && /id="apiCard"/.test(html) && (() => { const si = html.indexOf('id="tab-settings"'); const ai = html.indexOf('id="apiCard"'); const chat = html.indexOf('id="aiChatCard"'); const end = html.indexOf('</section>', si); return si > 0 && ai > si && chat > si && ai < end && chat < end; })());
   check('API-карточка не дублируется во вкладке «Сеть»', (html.match(/id="apiCard"/g) || []).length === 1);
-  check('в разметке есть выбор типа VirusTotal и «Хранить ключ»', /id="vtKind"/.test(html) && /id="vtRemember"/.test(html) && /id="aiRemember"/.test(html));
+  check('в разметке есть выбор типа VirusTotal, «Хранить ключ» и AI-чат', /id="vtKind"/.test(html) && /id="vtRemember"/.test(html) && /id="aiRemember"/.test(html) && /id="aiChatLog"/.test(html) && /id="aiChatInput"/.test(html) && /id="aiChatSend"/.test(html));
   check('integrations.js не подключён (логика объединена в api.js)', !/integrations\.js/.test(html));
   check('отдельная кнопка настроек и панель в разметке', /id="settingsBtn"/.test(html) && /id="tab-settings"/.test(html) && /id="setTheme"/.test(html) && !/data-tab="settings"/.test(html));
   check('вторая проверка скорости speedtest.net в разметке', /id="speedBtnOokla"/.test(html) && /id="speedBtn"/.test(html));
@@ -251,6 +270,45 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   els['#aiRemember'].checked = true;
   els['#aiKey'].value = 'sk-test';
 
+  console.log('== AI-чат и токены');
+  check('провайдеры Claude Code, LM Studio и Ollama есть в пресетах', !!(g.NetToolsApi.presets.anthropic && g.NetToolsApi.presets.lmstudio && g.NetToolsApi.presets.ollama && g.NetToolsApi.presets.openai));
+  els['#aiPreset'].value = 'ollama';
+  els['#aiBase'].value = 'http://127.0.0.1:11434';
+  els['#aiModel'].value = 'llama3.1';
+  els['#aiKey'].value = '';
+  els['#aiChatInput'].value = 'Привет, Ollama';
+  await g.NetToolsApi.sendChat();
+  let chatCall = fetchCalls.filter(c => c.url.endsWith('/ai')).pop() || {};
+  let chatBody = {};
+  try { chatBody = JSON.parse(chatCall.opts.body || '{}'); } catch (e) {}
+  check('Ollama: чат работает локально без ключа и отправляет provider=ollama', chatBody.provider === 'ollama' && chatBody.apiKey === '' && /http:\/\/127\.0\.0\.1:11434/.test(chatBody.base || '') && /Привет, Ollama/.test(JSON.stringify(chatBody.messages || [])));
+  check('AI-чат показывает вопрос и ответ и сохраняется', /Привет, Ollama/.test(els['#aiChatLog'].innerHTML) && /Ответ AI: исправьте SSH\./.test(els['#aiChatLog'].innerHTML) && g.NetToolsApi.chatHistory().length === 2 && JSON.parse(localStorage.getItem('anwsc.ai.chat.v1')).length === 2);
+  els['#aiPreset'].value = 'anthropic';
+  els['#aiBase'].value = 'https://api.anthropic.com';
+  els['#aiModel'].value = 'claude-sonnet-4-5';
+  els['#aiKey'].value = 'sk-ant-test-token';
+  els['#aiChatInput'].value = 'Проверь конфигурацию';
+  await g.NetToolsApi.sendChat();
+  chatCall = fetchCalls.filter(c => c.url.endsWith('/ai')).pop() || {};
+  try { chatBody = JSON.parse(chatCall.opts.body || '{}'); } catch (e) { chatBody = {}; }
+  check('Claude Code: токен и provider=anthropic передаются в /ai', chatBody.provider === 'anthropic' && chatBody.apiKey === 'sk-ant-test-token' && chatBody.model === 'claude-sonnet-4-5' && /api\.anthropic\.com/.test(chatBody.base || ''));
+  els['#aiKey'].value = '';
+  els['#aiChatInput'].value = 'Без токена';
+  const beforeChat = fetchCalls.filter(c => c.url.endsWith('/ai')).length;
+  await g.NetToolsApi.sendChat();
+  check('Claude Code без токена: запрос не отправлен, ошибка на русском', fetchCalls.filter(c => c.url.endsWith('/ai')).length === beforeChat && /ключ|токен/i.test(els['#aiChatStatus'].textContent));
+  els['#aiPreset'].value = 'lmstudio';
+  els['#aiBase'].value = 'http://192.168.1.5:1234/v1';
+  els['#aiModel'].value = 'local-model';
+  const lmCfg = g.NetToolsApi.aiConfig();
+  check('LM Studio: локальный http-адрес и provider=lmstudio', lmCfg.provider === 'lmstudio' && lmCfg.local === true && /192\.168\.1\.5/.test(lmCfg.base));
+  els['#aiChatClear'].dispatch('click');
+  check('очистка AI-чата работает', g.NetToolsApi.chatHistory().length === 0 && localStorage.getItem('anwsc.ai.chat.v1') === '[]');
+  els['#aiPreset'].value = 'openai';
+  els['#aiBase'].value = 'https://api.openai.com/v1';
+  els['#aiModel'].value = 'gpt-4o-mini';
+  els['#aiKey'].value = 'sk-test';
+
   console.log('== анализатор ошибок и настройки');
   g.NetToolsErrors.clear();
   g.NetToolsErrors.log('error', 'js', 'Uncaught TypeError: Cannot read properties of null', { stack: 'at scan (net.js:1:1)', context: 'window.onerror' });
@@ -291,6 +349,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     check('speedtest.net: замер сохранён в историю с сервером', hAfter.length === hBefore + 1 && hAfter[0].service === 'speedtest.net' && /Test ISP/.test(hAfter[0].server || ''), JSON.stringify(hAfter[0] || {}));
     check('speedtest.net: ошибок в журнале нет', g.NetToolsErrors.analyze().summary.errors === 0);
   } else check('speedtest.net: функция запуска доступна', false);
+  if (g.NetToolsApp.runBothTests) {
+    localStorage.setItem('nettools_history_v1', '[]');
+    g.NetToolsApp.setSpeedProfile({ dlMs: 320, ulMs: 320, pingCount: 2 });
+    const both = await g.NetToolsApp.runBothTests();
+    g.NetToolsApp.setSpeedProfile(null);
+    const hBoth = JSON.parse(localStorage.getItem('nettools_history_v1') || '[]');
+    check('два теста скорости идут подряд: speedtest-ru.ru затем speedtest.net', !!(both && both.ru && both.ookla) && hBoth.length === 2 && hBoth[0].service === 'speedtest.net' && hBoth[1].service === 'speedtest-ru.ru', JSON.stringify(hBoth.map(x => x.service)));
+    const ruEntry = hBoth.find(x => x.service === 'speedtest-ru.ru') || {};
+    const okEntry = hBoth.find(x => x.service === 'speedtest.net') || {};
+    check('оба графика сохранены в истории (сэмплы загрузки и отдачи)', Array.isArray(ruEntry.download_samples) && Array.isArray(ruEntry.upload_samples) && Array.isArray(okEntry.download_samples) && Array.isArray(okEntry.upload_samples) && ruEntry.download_samples.length > 0 && ruEntry.upload_samples.length > 0 && okEntry.download_samples.length === 3 && okEntry.upload_samples.length === 3, JSON.stringify({ ruDl: (ruEntry.download_samples || []).length, ruUl: (ruEntry.upload_samples || []).length }));
+    check('итог двух тестов показан в статусе', /Оба теста завершены/.test(els['#speedStatus'].textContent) && /speedtest-ru\.ru/.test(els['#speedStatus'].textContent) && /speedtest\.net/.test(els['#speedStatus'].textContent), els['#speedStatus'].textContent);
+    check('после двух тестов кнопки снова активны', /НАЧАТЬ ТЕСТ/.test(els['#speedBtn'].textContent) && els['#speedBtn'].disabled === false && els['#speedBtnOokla'].disabled === false);
+  } else check('функция двух последовательных тестов доступна', false);
 
   console.log('== Wi-Fi');
   await g.NetToolsWifiUi.refresh();
