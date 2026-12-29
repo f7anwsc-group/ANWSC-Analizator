@@ -173,6 +173,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('скрипты errors.js и settings.js подключены', /src="errors\.js"/.test(html) && /src="settings\.js"/.test(html));
   check('вкладка VPN и модуль интеграции ANWSC(VPN) в разметке', /data-tab="vpn"/.test(html) && /id="tab-vpn"/.test(html) && /id="vpnCard"/.test(html) && /id="vpnConfig"/.test(html) && /id="vpnAnalyze"/.test(html) && /id="vpnFetch"/.test(html) && /id="vpnNetwork"/.test(html) && /id="vpnUpdates"/.test(html) && /src="vpn\.js"/.test(html) && /github\.com\/plevokvselennoy47\/anwsc-vpn-/.test(html));
   check('VPN: перечислены протоколы ANWSC(VPN)', /WireGuard/.test(html) && /AmneziaWG/.test(html) && /OpenVPN/.test(html) && /VLESS Reality/.test(html) && /Hysteria2/.test(html));
+  const vpnJs = fs.readFileSync(root + 'vpn.js', 'utf8');
+  check('VPN: проверка endpoint и русские ошибки в vpn.js', /\/vpn\/endpoint/.test(vpnJs) && /ПРОВЕРИТЬ СЕРВЕР/.test(vpnJs) && /Нет связи с сервером ANWSC\(A\)/.test(vpnJs) && /ПРОВЕРИТЬ КОНФИГ/.test(html) && /data-tab="vpn"/.test(html));
+  check('VPN: в vpn.js есть разбор endpoint host:port и защита от пустого порта', /function parseEndpoint/.test(vpnJs) && /port >= 1 && port <= 65535/.test(vpnJs));
 
   console.log('== адрес сервера (APK/сеть)');
   check('в браузере по умолчанию адрес страницы', g.NetToolsServer.base() === '');

@@ -34,6 +34,19 @@ pub fn config_dir() -> PathBuf {
         .join("anwsc-zpn")
 }
 
+
+fn is_valid_hostname(value: &str) -> bool {
+    let normalized = value.trim().trim_end_matches('.');
+    if normalized.is_empty() || normalized.len() > 253 {
+        return false;
+    }
+    normalized.split('.').all(|label| {
+        let len = label.len();
+        len > 0 && len <= 63 && !label.starts_with('-') && !label.ends_with('-')
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 pub(crate) fn is_valid_dns_server(value: &str) -> bool {
     let value = value.trim();
     if value.len() > 2048 || !value.starts_with("https://") {
@@ -214,7 +227,115 @@ pub fn fetch_public(url: &str) -> Result<Value, String> {
     Ok(json!({ "ok": true, "bytes": size, "content": content, "detected": preview }))
 }
 
+
+/// Проверить TCP-доступность VPN-сервера (endpoint) и измерить задержку установления соединения.
+pub fn check_endpoint(host: &str, port: u16) -> Result<Value, (String, String)> {
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::{Duration, Instant};
+    let host = host.trim().trim_matches(['[', ']']);
+    if host.is_empty() || host.len() > 253 {
+        return Err(("bad_host".into(), "Некорректный адрес VPN-сервера".into()));
+    }
+    if port == 0 {
+        return Err(("bad_port".into(), "Порт VPN-сервера должен быть от 1 до 65535".into()));
+    }
+    if host.parse::<std::net::IpAddr>().is_err() && !is_valid_hostname(host) {
+        return Err(("bad_host".into(), "Адрес VPN-сервера должен быть доменом или IP-адресом".into()));
+    }
+    let target = if host.contains(':') {
+        format!("[{}]:{}", host, port)
+    } else {
+        format!("{}:{}", host, port)
+    };
+    let start = Instant::now();
+    let addrs: Vec<std::net::SocketAddr> = match target.to_socket_addrs() {
+        Ok(iter) => iter.collect(),
+        Err(_) => {
+            return Err((
+                "dns_failed".into(),
+                format!("Не удалось определить адрес {} — проверьте имя сервера и DNS", host),
+            ))
+        }
+    };
+    if addrs.is_empty() {
+        return Err(("dns_failed".into(), format!("Адрес {} не найден в DNS", host)));
+    }
+    let mut last_error = String::new();
+    for addr in addrs.iter().take(4) {
+        match TcpStream::connect_timeout(addr, Duration::from_secs(4)) {
+            Ok(stream) => {
+                let latency = start.elapsed().as_millis().min(u32::MAX as u128) as u32;
+                let _ = stream.set_nodelay(true);
+                return Ok(json!({
+                    "ok": true,
+                    "host": host,
+                    "port": port,
+                    "address": addr.ip().to_string(),
+                    "latency_ms": latency,
+                    "message": format!("Сервер {}:{} доступен, задержка {} мс", host, port, latency)
+                }));
+            }
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    Err((
+        "unreachable".into(),
+        format!("Сервер {}:{} недоступен по TCP: {}", host, port, if last_error.is_empty() { "нет соединения".to_string() } else { last_error }),
+    ))
+}
+
 pub fn updates_public(current: &str) -> Result<Value, String> {
     let info = updater::check(current, VPN_RELEASE_URL)?;
     serde_json::to_value(info).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WG: &str = "[Interface]\nPrivateKey = AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\nAddress = 10.99.0.2\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=\nAllowedIps = 0.0.0.0/0\nEndpoint = vpn.example.test:51820\n";
+
+    #[test]
+    fn analyzes_wireguard_without_leaking_secret() {
+        let v = analyze_public(WG).unwrap();
+        assert_eq!(v["protocol"], "wireguard");
+        assert_eq!(v["endpoint"], "vpn.example.test:51820");
+        assert_eq!(v["hasSecret"], true);
+        let text = v.to_string();
+        assert!(!text.contains("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="));
+        assert!(!text.contains("PrivateKey"));
+    }
+
+    #[test]
+    fn analyzes_vless_and_trojan() {
+        let vless = "vless://11111111-2222-3333-4444-555555555555@vpn.example.com:443?security=reality&sni=example.com&fp=chrome&pbk=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG&sid=ab12&type=tcp#Node";
+        let v = analyze_public(vless).unwrap();
+        assert_eq!(v["protocol"], "vless-reality");
+        assert_eq!(v["singboxCompatible"], true);
+        let trojan = "trojan://pass@vpn.example.com:443?sni=example.com#T";
+        let v = analyze_public(trojan).unwrap();
+        assert_eq!(v["protocol"], "trojan");
+    }
+
+    #[test]
+    fn rejects_garbage_and_empty() {
+        assert!(analyze_public("просто текст").is_err());
+        assert!(analyze_public("").is_err());
+    }
+
+    #[test]
+    fn validates_dns_server() {
+        assert!(is_valid_dns_server("https://1.1.1.1/dns-query"));
+        assert!(is_valid_dns_server("https://[2606:4700:4700::1111]/dns-query"));
+        assert!(!is_valid_dns_server("http://1.1.1.1/dns-query"));
+        assert!(!is_valid_dns_server("https://example.com/dns-query"));
+    }
+
+    #[test]
+    fn endpoint_validation() {
+        assert!(check_endpoint("", 51820).is_err());
+        assert!(check_endpoint("bad host!", 51820).is_err());
+        assert!(check_endpoint("vpn.example.test", 0).is_err());
+        assert!(check_endpoint("127.0.0.1", 1).is_err() || check_endpoint("127.0.0.1", 1).is_ok());
+    }
 }

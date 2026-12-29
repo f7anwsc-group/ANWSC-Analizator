@@ -1226,6 +1226,33 @@ async fn handle_vpn(method: &Method, path: &str, uri: Uri, body: Incoming, heade
             }
         }).await;
     }
+    if path == "/vpn/endpoint" {
+        if method != Method::POST {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        if !same_origin_only(headers) {
+            return plain(StatusCode::FORBIDDEN, "forbidden");
+        }
+        let Ok(collected) = Limited::new(body, 4096).collect().await else {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "bad_request", "message": "Слишком большой запрос" }));
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&collected.to_bytes()) else {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "bad_request", "message": "Некорректный JSON в запросе" }));
+        };
+        let host = v.get("host").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        let port = v.get("port").and_then(|x| x.as_u64()).unwrap_or(0);
+        if port == 0 || port > 65535 {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "bad_port", "message": "Укажите корректный порт VPN-сервера (1–65535)" }));
+        }
+        let port = port as u16;
+        return vpn_blocking(async move {
+            match tokio::task::spawn_blocking(move || vpn::check_endpoint(&host, port)).await {
+                Ok(Ok(v)) => Ok(v),
+                Ok(Err((code, msg))) => Err(vpn_err(StatusCode::UNPROCESSABLE_ENTITY, &code, msg)),
+                Err(_) => Err(vpn_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Не удалось проверить VPN-сервер")),
+            }
+        }).await;
+    }
     if path == "/vpn/analyze" || path == "/vpn/fetch" {
         if method != Method::POST {
             return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
@@ -1386,7 +1413,7 @@ async fn main() {
     println!("ANWSC(Analizator) (Rust): http://{}:{} (HOST={}, PORT={})", host, port, host, port);
     println!("API-прокси: /proxy?url=... (check-host.net, speedtest-ru.ru, detector404.ru, downdetector.com, 2ip.io, virustotal.com)");
     println!("AI: POST /ai (OpenAI-совместимые API), GET /ai/check?base=...");
-    println!("VPN (ANWSC VPN): GET /vpn/status, POST /vpn/analyze, POST /vpn/fetch, GET /vpn/network-test, GET /vpn/updates");
+    println!("VPN (ANWSC VPN): GET /vpn/status, POST /vpn/analyze, POST /vpn/fetch, POST /vpn/endpoint, GET /vpn/network-test, GET /vpn/updates");
     println!("Аудит: /scan (уязвимости портов), /cve, /outage (Detector404 и Downdetector), /resolve, /speedtest (speedtest.net, живые сэмплы), /wifi/status, /wifi/crack");
     println!("Статика встроена в бинарник: {} файлов, gzip + ETag", ASSETS.len());
 

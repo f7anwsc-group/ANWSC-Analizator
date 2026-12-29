@@ -946,3 +946,6 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
 .vpn-details { margin-top: 6px; font-size: 12px; white-space: pre-wrap; color: var(--muted); }
 .vpn-proto { padding: 4px 0; border-bottom: 1px dashed rgba(128,150,180,0.14); }
 .vpn-proto:last-child { border-bottom: none; }
+.vpn-node .vpn-ep-btn { margin-left: 6px; }
+.vpn-ep-out { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.vpn-ep-out:empty { display: none; }

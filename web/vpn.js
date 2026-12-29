@@ -100,6 +100,68 @@
     }
   }
 
+  function parseEndpoint(ep) {
+    var m = /^\[([^\]]+)\]:(\d+)$/.exec(ep || '');
+    if (m) return { host: m[1], port: Number(m[2]) };
+    var i = String(ep || '').lastIndexOf(':');
+    if (i <= 0) return null;
+    var host = ep.slice(0, i), port = Number(ep.slice(i + 1));
+    if (!host || !(port >= 1 && port <= 65535)) return null;
+    return { host: host, port: port };
+  }
+
+  function bindEndpointButtons() {
+    if (!els.out) return;
+    var btns = els.out.querySelectorAll ? els.out.querySelectorAll('.vpn-ep-btn') : [];
+    Array.prototype.forEach.call(btns, function (btn) {
+      btn.addEventListener('click', function () {
+        var host = btn.getAttribute('data-host') || '';
+        var port = Number(btn.getAttribute('data-port') || 0);
+        checkEndpoint(host, port, btn);
+      });
+    });
+  }
+
+  function epOutFor(btn) {
+    var box = btn.closest ? btn.closest('.vpn-ep-box') : null;
+    if (box) { var o = box.querySelector('.vpn-ep-out'); if (o) return o; }
+    if (els.out) {
+      var o2 = els.out.querySelector('.vpn-ep-out');
+      if (o2) return o2;
+    }
+    return null;
+  }
+
+  async function checkEndpoint(host, port, btn) {
+    var out = epOutFor(btn) || els.out;
+    if (!host || !(port >= 1 && port <= 65535)) {
+      out.innerHTML = '<div class="vpn-result bad">Не удалось определить адрес и порт VPN-сервера для проверки.</div>';
+      return null;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'ПРОВЕРЯЕМ…'; }
+    out.innerHTML = '<div class="vpn-result"><span class="muted small">Проверяем доступность ' + esc(host) + ':' + esc(port) + ' по TCP…</span></div>';
+    try {
+      var d = await call('/vpn/endpoint', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: host, port: port }) });
+      out.innerHTML = '<div class="vpn-result ok"><div class="vpn-result-title">VPN-сервер доступен</div>' +
+        '<div class="vpn-kv"><span>Адрес</span><b class="mono">' + esc(host) + ':' + esc(port) + (d.address ? ' (' + esc(d.address) + ')' : '') + '</b></div>' +
+        '<div class="vpn-kv"><span>Задержка TCP</span><b>' + esc(d.latency_ms || 0) + ' мс</b></div>' +
+        '<div class="vpn-kv"><span>Результат</span><b>' + esc(d.message || 'соединение установлено') + '</b></div></div>';
+      return d;
+    } catch (e) {
+      out.innerHTML = '<div class="vpn-result bad">VPN-сервер ' + esc(host) + ':' + esc(port) + ' недоступен: ' + esc(failText(e)) + '</div>';
+      logError('VPN-сервер недоступен', host + ':' + port + ' — ' + failText(e));
+      return null;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'ПРОВЕРИТЬ СЕРВЕР'; }
+    }
+  }
+
+  function epButton(ep) {
+    var p = parseEndpoint(ep);
+    if (!p) return '';
+    return ' <button class="pill small vpn-ep-btn" data-host="' + esc(p.host) + '" data-port="' + esc(p.port) + '" type="button">ПРОВЕРИТЬ СЕРВЕР</button>';
+  }
+
   function renderAnalyze(d) {
     return '<div class="vpn-result ok"><div class="vpn-result-title">Конфиг корректен · ' + esc(d.protocolTitle || d.protocol) + '</div>' +
       '<div class="vpn-kv"><span>Имя</span><b>' + esc(d.name || '—') + '</b></div>' +
@@ -107,7 +169,8 @@
       '<div class="vpn-kv"><span>Записей в подписке</span><b>' + esc(d.entries || 1) + '</b></div>' +
       '<div class="vpn-kv"><span>Размер</span><b>' + esc(d.bytes || 0) + ' байт</b></div>' +
       '<div class="vpn-kv"><span>Секреты в профиле</span><b>' + (d.hasSecret ? 'есть (не сохраняются и не показываются)' : 'нет') + '</b></div>' +
-      '<div class="vpn-kv"><span>Адаптер sing-box</span><b>' + (d.singboxCompatible ? 'поддерживается' : 'не требуется / системный клиент') + '</b></div></div>';
+      '<div class="vpn-kv"><span>Адаптер sing-box</span><b>' + (d.singboxCompatible ? 'поддерживается' : 'не требуется / системный клиент') + '</b></div>' +
+      '<div class="vpn-actions vpn-ep-box">' + epButton(d.endpoint) + '</div><div class="vpn-ep-out"></div></div>';
   }
 
   async function analyze() {
@@ -122,6 +185,7 @@
     try {
       var d = await call('/vpn/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: input }) });
       els.out.innerHTML = renderAnalyze(d);
+      bindEndpointButtons();
       return d;
     } catch (e) {
       els.out.innerHTML = '<div class="vpn-result bad">Не удалось проверить конфиг: ' + esc(failText(e)) + '</div>';
@@ -141,11 +205,11 @@
     }
     if (det.kind === 'subscription') {
       var rows = (det.nodes || []).map(function (n, i) {
-        return '<div class="vpn-node"><span class="chip info">' + esc(i + 1) + '</span> <b>' + esc(n.name || 'Узел') + '</b> <span class="muted small">· ' + esc(n.title || n.protocol) + ' · <span class="mono">' + esc(n.endpoint || '—') + '</span></span></div>';
+        return '<div class="vpn-node"><span class="chip info">' + esc(i + 1) + '</span> <b>' + esc(n.name || 'Узел') + '</b> <span class="muted small">· ' + esc(n.title || n.protocol) + ' · <span class="mono">' + esc(n.endpoint || '—') + '</span></span>' + epButton(n.endpoint) + '</div>';
       }).join('');
       return head + '<div class="vpn-kv"><span>Тип</span><b>подписка, узлов: ' + esc(det.count || 0) + '</b></div>' +
         (det.rejected ? '<div class="vpn-kv"><span>Пропущено записей</span><b>' + esc(det.rejected) + '</b></div>' : '') +
-        rows + '</div>';
+        '<div class="vpn-ep-out"></div>' + rows + '</div>';
     }
     return head + '<div class="vpn-kv"><span>Формат</span><b>не распознан автоматически</b></div></div>';
   }
@@ -163,6 +227,7 @@
       var d = await call('/vpn/fetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: input }) });
       state.fetched = d.content || '';
       els.out.innerHTML = renderFetch(d);
+      bindEndpointButtons();
       var use = document.getElementById('vpnUseFetched');
       if (use) use.addEventListener('click', function () { if (state.fetched) { els.input.value = state.fetched; analyze(); } });
       return d;
@@ -238,6 +303,8 @@
     fetchSubscription: fetchSubscription,
     networkTest: networkTest,
     checkUpdates: checkUpdates,
+    checkEndpoint: checkEndpoint,
+    parseEndpoint: parseEndpoint,
     clear: clearAll,
     state: function () { return state; }
   };

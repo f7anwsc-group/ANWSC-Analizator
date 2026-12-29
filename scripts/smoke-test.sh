@@ -205,6 +205,13 @@ expect_contains "VPN: пустой ввод" "$(curl -s -m 5 -X POST -H 'Content
 expect_contains "VPN: http-ссылка на подписку отклонена" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"url":"http://example.com/sub"}' "$BASE/vpn/fetch")" 'HTTPS'
 expect_contains "VPN: локальный адрес подписки отклонён (SSRF)" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"url":"https://127.0.0.1/sub"}' "$BASE/vpn/fetch")" '"error":"vpn_invalid"'
 expect_contains "VPN: сетевой тест" "$(curl -s -m 15 "$BASE/vpn/network-test" || true)" '"ok":true'
+expect_contains "VPN: проверка endpoint (1.1.1.1:53)" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"host":"1.1.1.1","port":53}' "$BASE/vpn/endpoint" || true)" '"ok":true'
+expect_contains "VPN: endpoint с задержкой TCP" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"host":"1.1.1.1","port":53}' "$BASE/vpn/endpoint" || true)" '"latency_ms"'
+expect_contains "VPN: endpoint с некорректным портом" "$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"host":"1.1.1.1","port":0}' "$BASE/vpn/endpoint")" '"error":"bad_port"'
+expect_contains "VPN: endpoint с некорректным хостом" "$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"host":"bad host!","port":443}' "$BASE/vpn/endpoint")" '"error":"bad_host"'
+expect_contains "VPN: endpoint с закрытым портом -> ok:false" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"host":"127.0.0.1","port":9}' "$BASE/vpn/endpoint" || true)" '"ok":false'
+expect_contains "VPN: vpn.js содержит проверку endpoint" "$(curl -s -m 5 "$BASE/vpn.js")" '/vpn/endpoint'
+expect_eq "VPN: GET /vpn/endpoint -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/vpn/endpoint")" "405"
 expect_eq "VPN: POST /vpn/status -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$BASE/vpn/status")" "405"
 expect_eq "VPN: GET /vpn/analyze -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/vpn/analyze")" "405"
 
