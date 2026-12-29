@@ -385,6 +385,7 @@
     if ((b = document.getElementById('errorClear'))) b.addEventListener('click', function () { if (confirm('Очистить журнал ошибок?')) clear(); });
     render();
     window.addEventListener('resize', function () { clearTimeout(window.__errGraphT); window.__errGraphT = setTimeout(function () { drawGraph(entries); }, 150); });
+    document.addEventListener('anwsc:redraw', function () { drawGraph(entries); });
   }
 
   load();

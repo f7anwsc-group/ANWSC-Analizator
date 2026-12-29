@@ -951,3 +951,76 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
 .vpn-ep-out:empty { display: none; }
 #vpnFiles { padding: 8px; border: 1px dashed var(--stroke); border-radius: 12px; background: rgba(128,150,180,.06); color: var(--text); width: 100%; }
 #vpnFilesOut:empty { display: none; }
+
+/* ================= ANWSC(Analizator) v3: полировка дизайна, интерактивные графики, автоматизация ================= */
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--text); }
+html { scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; scrollbar-width: thin; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 35%, transparent); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--accent) 50%, var(--muted)); background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.card { position: relative; }
+.card::before {
+  content: ""; position: absolute; top: 0; left: 20px; right: 20px; height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent), transparent);
+  opacity: .55; pointer-events: none;
+}
+.speed-card {
+  background:
+    radial-gradient(520px 220px at 50% -12%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface) 94%, var(--accent) 6%), var(--surface));
+}
+.gauge { filter: drop-shadow(0 10px 28px color-mix(in srgb, var(--ping) 12%, transparent)); }
+#gaugeArc { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ping) 45%, transparent)); transition: stroke-dashoffset .12s linear; }
+.gauge-value { background: linear-gradient(180deg, var(--text) 35%, color-mix(in srgb, var(--accent) 75%, var(--text))); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+
+.metric { position: relative; overflow: hidden; transition: border-color .18s ease, transform .18s ease, background .18s ease; }
+.metric::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--info) 60%, transparent), transparent); opacity: 0; transition: opacity .18s ease; }
+.metric.dl::after { background: linear-gradient(90deg, transparent, var(--dl), transparent); }
+.metric.ul::after { background: linear-gradient(90deg, transparent, var(--ul), transparent); }
+@media (hover: hover) {
+  .metric:hover { transform: translateY(-1px); border-color: color-mix(in srgb, var(--accent) 32%, var(--stroke)); }
+  .metric:hover::after { opacity: 1; }
+}
+.metric.dl .metric-val b, .metric.ul .metric-val b { text-shadow: 0 0 18px color-mix(in srgb, currentColor 28%, transparent); }
+
+.graph-wrap { position: relative; }
+.graph-head span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.graph-head span:first-child::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+#speedGraph, #historyGraph { cursor: crosshair; touch-action: pan-y; transition: border-color .18s ease, box-shadow .18s ease; height: 118px; }
+#historyGraph { height: 150px; }
+#speedGraph:hover, #historyGraph:hover { border-color: color-mix(in srgb, var(--accent) 38%, var(--stroke)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent); }
+
+.pill { transition: background .15s, border-color .15s, color .15s, transform .12s ease, box-shadow .15s ease; }
+.pill:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); }
+.pill:active { transform: translateY(0) scale(.97); }
+.primary { transition: transform .12s ease, filter .18s ease, box-shadow .18s ease, background-position .3s ease; }
+.primary:hover { transform: translateY(-1px); }
+.primary:active { transform: translateY(0) scale(.985); }
+.primary:not(:disabled):not(.stop) { background-size: 160% 100%; background-position: 0% 0%; }
+.primary:not(:disabled):not(.stop):hover { background-position: 100% 0%; }
+
+.tab.active { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent), 0 6px 18px color-mix(in srgb, var(--accent) 10%, transparent); }
+.pill.active { box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 28%, transparent); }
+.switch-row { transition: border-color .16s ease, background .16s ease; }
+.switch-row:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--stroke)); background: color-mix(in srgb, var(--accent) 5%, var(--surface2)); }
+
+.netinfo { padding: 9px 12px; border-radius: 13px; background: color-mix(in srgb, var(--surface) 72%, transparent); border: 1px solid color-mix(in srgb, var(--stroke) 70%, transparent); }
+.toast { border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: 0 14px 34px rgba(0, 0, 0, .35), 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent); }
+.auto-test-info { margin-top: 8px; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--info) 8%, transparent); border: 1px dashed color-mix(in srgb, var(--info) 30%, var(--stroke)); }
+.hotkeys-hint { margin: 10px 0 0; line-height: 1.6; }
+kbd {
+  display: inline-block; min-width: 18px; padding: 1px 5px; margin: 0 1px;
+  border-radius: 6px; border: 1px solid var(--stroke); border-bottom-width: 2px;
+  background: var(--surface2); color: var(--text); font: 600 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; text-align: center;
+}
+.hist-mini-graph { border-radius: 10px; cursor: default; }
+.empty { background: radial-gradient(420px 160px at 50% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%); }
+
+@media (hover: none) {
+  .pill:hover, .primary:hover, .metric:hover { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gauge, #gaugeArc { filter: none; }
+}

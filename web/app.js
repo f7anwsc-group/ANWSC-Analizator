@@ -11,6 +11,9 @@
   var IS_ANDROID = !!(window.NetKit && typeof window.NetKit.request === 'function');
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function onWindow(type, fn, opts) {
+    try { if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener(type, fn, opts); } catch (e) {}
+  }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -48,9 +51,18 @@
     var s = arr.slice().sort(function (a, b) { return a - b; });
     return s[Math.floor(s.length / 2)];
   }
+  var cssCache = { key: '', vals: {} };
   function cssVar(name) {
-    var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    return v || '#2fe0a0';
+    var root = document.documentElement;
+    var key = (root.dataset && root.dataset.theme || '') + '|' + (root.dataset && root.dataset.accent || '') +
+      '|' + (root.getAttribute ? (root.getAttribute('data-theme') || '') + '|' + (root.getAttribute('data-accent') || '') : '');
+    if (cssCache.key !== key) { cssCache.key = key; cssCache.vals = {}; }
+    if (cssCache.vals[name] != null) return cssCache.vals[name];
+    var v = '';
+    try { v = getComputedStyle(root).getPropertyValue(name).trim(); } catch (e) {}
+    v = v || '#2fe0a0';
+    cssCache.vals[name] = v;
+    return v;
   }
   function hexToRgba(hex, a) {
     var h = hex.replace('#', '');
@@ -183,6 +195,86 @@
     return s + '…';
   }
 
+  // Плавная монотонная кривая (Catmull-Rom с ограничением наклона) — без выбросов.
+  function smoothPath(ctx, pts, move) {
+    if (!pts || !pts.length) return;
+    if (move) ctx.moveTo(pts[0][0], pts[0][1]);
+    if (pts.length === 1) return;
+    if (pts.length === 2) { ctx.lineTo(pts[1][0], pts[1][1]); return; }
+    var n = pts.length, dx = [], dy = [], sl = [], tan = [], i;
+    for (i = 0; i < n - 1; i++) {
+      dx[i] = pts[i + 1][0] - pts[i][0];
+      dy[i] = pts[i + 1][1] - pts[i][1];
+      sl[i] = dx[i] === 0 ? 0 : dy[i] / dx[i];
+    }
+    tan[0] = sl[0];
+    tan[n - 1] = sl[n - 2];
+    for (i = 1; i < n - 1; i++) {
+      if (sl[i - 1] * sl[i] <= 0) tan[i] = 0;
+      else {
+        var lim = 3 * Math.min(Math.abs(sl[i - 1]), Math.abs(sl[i]));
+        tan[i] = (sl[i - 1] + sl[i]) / 2;
+        if (Math.abs(tan[i]) > lim) tan[i] = tan[i] > 0 ? lim : -lim;
+      }
+    }
+    for (i = 0; i < n - 1; i++) {
+      var h = dx[i] / 3;
+      ctx.bezierCurveTo(
+        pts[i][0] + h, pts[i][1] + (sl[i] === 0 ? 0 : tan[i] * h),
+        pts[i + 1][0] - h, pts[i + 1][1] - (sl[i] === 0 ? 0 : tan[i + 1] * h),
+        pts[i + 1][0], pts[i + 1][1]
+      );
+    }
+  }
+  function chartPoints(xs, ys) {
+    var pts = [];
+    for (var i = 0; i < ys.length; i++) pts.push([xs(i), ys[i]]);
+    return pts;
+  }
+  // Всплывающая подсказка на холсте (не зависит от DOM и работает на touch).
+  function drawChartTip(ctx, w, h, px, py, title, rows, accent) {
+    ctx.save();
+    ctx.font = '700 10.5px sans-serif';
+    var tw = ctx.measureText(String(title || '')).width;
+    ctx.font = '10px sans-serif';
+    for (var i = 0; i < rows.length; i++) {
+      var rt = String(rows[i].text || '');
+      tw = Math.max(tw, ctx.measureText(rt).width + (rows[i].color ? 12 : 0));
+    }
+    var bw = Math.min(w - 8, Math.ceil(tw) + 20);
+    var bh = 16 + rows.length * 14 + 8;
+    var bx = px + 12;
+    if (bx + bw > w - 4) bx = px - bw - 12;
+    if (bx < 4) bx = 4;
+    var by = Math.max(4, Math.min(h - bh - 4, py - bh / 2));
+    roundRect(ctx, bx, by, bw, bh, 10);
+    ctx.fillStyle = hexToRgba(cssVar('--bg2'), 0.96);
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(accent || cssVar('--accent'), 0.55);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '700 10.5px sans-serif';
+    ctx.fillStyle = cssVar('--text');
+    ctx.fillText(fitText(ctx, title, bw - 16), bx + 10, by + 15);
+    ctx.font = '10px sans-serif';
+    for (var k = 0; k < rows.length; k++) {
+      var yy = by + 29 + k * 14;
+      var tx = bx + 10;
+      if (rows[k].color) {
+        ctx.fillStyle = rows[k].color;
+        ctx.beginPath();
+        ctx.arc(bx + 12, yy - 3.5, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        tx = bx + 19;
+      }
+      ctx.fillStyle = rows[k].bold ? cssVar('--text') : cssVar('--muted');
+      ctx.fillText(fitText(ctx, rows[k].text, bw - (tx - bx) - 8), tx, yy);
+    }
+    ctx.restore();
+  }
+
   var toastTimer = 0;
   function toast(msg) {
     var t = $('#toast');
@@ -217,8 +309,9 @@
   // ---------------- tabs ----------------
   var lastTab = 'speed';
   var settingsBtn = $('#settingsBtn');
+  var TAB_NAMES = ['speed', 'check', 'diag', 'site', 'net', 'vpn', 'history', 'settings'];
   function showTab(name) {
-    if (!name) name = 'speed';
+    if (!name || TAB_NAMES.indexOf(name) < 0) name = 'speed';
     if (name !== 'settings') lastTab = name;
     var tabs = $$('.tab');
     if (!tabs.length) tabs = ['speed', 'check', 'diag', 'site', 'net', 'vpn', 'history'].map(function (n) {
@@ -250,7 +343,18 @@
       if (window.NetToolsWifiUi && window.NetToolsWifiUi.refresh) window.NetToolsWifiUi.refresh();
     }
     if (name === 'vpn' && window.NetToolsVpn && window.NetToolsVpn.refresh) window.NetToolsVpn.refresh();
+    // Состояние вкладки сохраняется в адресе (#vpn, #history…), чтобы перезагрузка возвращала туда же.
+    try {
+      if (location && typeof location.hash === 'string' && location.hash !== '#' + name && window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', '#' + name);
+      }
+    } catch (e) {}
   }
+  onWindow('hashchange', function () {
+    var h = '';
+    try { h = String(location.hash || '').replace(/^#/, ''); } catch (e) {}
+    if (TAB_NAMES.indexOf(h) >= 0 && h !== 'settings') showTab(h);
+  });
   $$('.tab').forEach(function (b) { b.addEventListener('click', function () { showTab(b.dataset.tab); }); });
   if (settingsBtn) settingsBtn.addEventListener('click', function () {
     showTab(document.getElementById('tab-settings') && !document.getElementById('tab-settings').hidden ? lastTab : 'settings');
@@ -306,13 +410,14 @@
       }
     }
   }
+  var historyHover = { idx: -1, layout: null };
   function drawHistoryGraph(list) {
     var card = $('#historyGraphCard');
     var cv = $('#historyGraph');
     if (!card || !cv || !cv.getContext) return;
     var speeds = list.filter(function (e) { return e && e.kind === 'speed' && isFinite(Number(e.download)); }).slice(0, 12).reverse();
     card.hidden = speeds.length === 0;
-    if (!speeds.length) return;
+    if (!speeds.length) { historyHover.idx = -1; historyHover.layout = null; return; }
     var legend = $('#historyLegend');
     if (legend) {
       legend.innerHTML = '<span><i style="background:var(--dl)"></i>Загрузка</span><span><i style="background:var(--ul)"></i>Отдача</span><span><i style="background:var(--ping)"></i>Пинг</span><span class="muted">замеров: ' + speeds.length + '</span>';
@@ -336,8 +441,10 @@
     for (i = 0; i <= 4; i++) {
       var gy = padT + plotH * i / 4;
       ctx.beginPath();
-      ctx.strokeStyle = i === 4 ? stroke : 'rgba(128,150,180,.18)';
+      ctx.setLineDash(i === 4 ? [] : [2, 4]);
+      ctx.strokeStyle = i === 4 ? stroke : 'rgba(128,150,180,.20)';
       ctx.moveTo(padL, gy); ctx.lineTo(cssW - padR, gy); ctx.stroke();
+      ctx.setLineDash([]);
       ctx.fillStyle = muted; ctx.textAlign = 'right';
       var lv = maxSpeed * (4 - i) / 4;
       ctx.fillText(lv >= 100 ? lv.toFixed(0) : lv >= 10 ? lv.toFixed(0) : lv.toFixed(1), padL - 5, gy + 3);
@@ -348,14 +455,18 @@
     function yAt(v, max) { return padT + plotH - plotH * Math.max(0, Math.min(1, v / max)); }
     function trace(data, max) {
       ctx.beginPath();
-      if (data.length === 1) { ctx.moveTo(xAt(0), yAt(data[0], max)); ctx.lineTo(xAt(0), yAt(data[0], max)); return; }
-      ctx.moveTo(xAt(0), yAt(data[0], max));
-      for (var k = 1; k < data.length - 1; k++) {
-        var mx = (xAt(k) + xAt(k + 1)) / 2;
-        var my = (yAt(data[k], max) + yAt(data[k + 1], max)) / 2;
-        ctx.quadraticCurveTo(xAt(k), yAt(data[k], max), mx, my);
-      }
-      ctx.lineTo(xAt(data.length - 1), yAt(data[data.length - 1], max));
+      smoothPath(ctx, chartPoints(xAt, data.map(function (v) { return yAt(v, max); })), true);
+    }
+    // средняя загрузка
+    if (dl.length > 1) {
+      var avgDl = dl.reduce(function (a, b) { return a + b; }, 0) / dl.length;
+      ctx.beginPath();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = hexToRgba(cssVar('--dl'), 0.45);
+      ctx.lineWidth = 1;
+      ctx.moveTo(padL, yAt(avgDl, maxSpeed)); ctx.lineTo(cssW - padR, yAt(avgDl, maxSpeed));
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
     // полупрозрачная заливка под загрузкой
     if (dl.length > 1) {
@@ -409,6 +520,31 @@
       var d = new Date(e.time);
       ctx.fillText(pad2(d.getHours()) + ':' + pad2(d.getMinutes()), xAt(idx), cssH - 6);
     });
+    // наведение: вертикаль, точки и подсказка
+    historyHover.layout = { padL: padL, plotW: plotW, n: speeds.length, speeds: speeds };
+    if (historyHover.idx >= speeds.length) historyHover.idx = -1;
+    if (historyHover.idx >= 0) {
+      var hi = historyHover.idx, hx = xAt(hi), e = speeds[hi];
+      ctx.beginPath();
+      ctx.strokeStyle = hexToRgba(cssVar('--text'), 0.25);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + plotH); ctx.stroke();
+      ctx.setLineDash([]);
+      var dots = [[dl[hi], maxSpeed, cssVar('--dl')], [ul[hi], maxSpeed, cssVar('--ul')], [pg[hi], maxPing, cssVar('--ping')]];
+      dots.forEach(function (dt) {
+        ctx.beginPath();
+        ctx.arc(hx, yAt(dt[0], dt[1]), 4, 0, Math.PI * 2);
+        ctx.fillStyle = cssVar('--bg2');
+        ctx.fill();
+        ctx.strokeStyle = dt[2]; ctx.lineWidth = 2; ctx.stroke();
+      });
+      drawChartTip(ctx, cssW, cssH, hx, yAt(dl[hi], maxSpeed), fmtTime(e.time), [
+        { text: 'Загрузка: ' + fmtSpeed(dl[hi]) + ' Мбит/с', color: cssVar('--dl'), bold: true },
+        { text: 'Отдача: ' + fmtSpeed(ul[hi]) + ' Мбит/с', color: cssVar('--ul') },
+        { text: 'Пинг: ' + fmtMs(pg[hi]) + ' мс', color: cssVar('--ping') }
+      ], cssVar('--dl'));
+    }
   }
   function drawHistMini(cv, data, varName) {
     if (!cv || !cv.getContext) return;
@@ -421,39 +557,42 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     var col = cssVar(varName || '--dl');
-    if (vals.length < 2) {
-      ctx.fillStyle = cssVar('--muted'); ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+    var muted = cssVar('--muted');
+    if (!vals.length) {
+      ctx.fillStyle = muted; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('нет данных графика', w / 2, h / 2 + 3);
       return;
     }
-    var padL = 8, padR = 8, padT = 8, padB = 12;
+    var padL = 8, padR = 8, padT = 8, padB = 14;
     var plotW = w - padL - padR, plotH = h - padT - padB;
     var max = nicerMax(Math.max.apply(null, vals.concat([1])) * 1.1);
-    function x(i) { return padL + plotW * i / (vals.length - 1); }
+    function x(i) { return vals.length === 1 ? padL + plotW / 2 : padL + plotW * i / (vals.length - 1); }
     function y(v) { return padT + plotH - plotH * Math.max(0, Math.min(1, v / max)); }
+    var pts = chartPoints(x, vals.map(y));
     ctx.beginPath();
-    ctx.moveTo(x(0), y(vals[0]));
-    for (var k = 1; k < vals.length - 1; k++) {
-      var mx = (x(k) + x(k + 1)) / 2, my = (y(vals[k]) + y(vals[k + 1])) / 2;
-      ctx.quadraticCurveTo(x(k), y(vals[k]), mx, my);
-    }
-    ctx.lineTo(x(vals.length - 1), y(vals[vals.length - 1]));
+    smoothPath(ctx, pts, true);
     ctx.lineTo(x(vals.length - 1), padT + plotH);
     ctx.lineTo(x(0), padT + plotH);
     ctx.closePath();
     var grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    grad.addColorStop(0, hexToRgba(col, 0.28)); grad.addColorStop(1, hexToRgba(col, 0.02));
+    grad.addColorStop(0, hexToRgba(col, 0.30)); grad.addColorStop(1, hexToRgba(col, 0.02));
     ctx.fillStyle = grad; ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(x(0), y(vals[0]));
-    for (var k2 = 1; k2 < vals.length - 1; k2++) {
-      var mx2 = (x(k2) + x(k2 + 1)) / 2, my2 = (y(vals[k2]) + y(vals[k2 + 1])) / 2;
-      ctx.quadraticCurveTo(x(k2), y(vals[k2]), mx2, my2);
-    }
-    ctx.lineTo(x(vals.length - 1), y(vals[vals.length - 1]));
-    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
-    ctx.fillStyle = cssVar('--muted'); ctx.font = '9px sans-serif'; ctx.textAlign = 'left';
-    ctx.fillText(fmtSpeed(vals[vals.length - 1]) + ' Мбит/с', padL, h - 2);
+    smoothPath(ctx, pts, true);
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.shadowColor = hexToRgba(col, 0.45); ctx.shadowBlur = 5;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    var lx = x(vals.length - 1), ly = y(vals[vals.length - 1]);
+    ctx.beginPath(); ctx.arc(lx, ly, 3, 0, Math.PI * 2);
+    ctx.fillStyle = col; ctx.fill();
+    ctx.strokeStyle = cssVar('--surface'); ctx.lineWidth = 1.2; ctx.stroke();
+    // мини-подписи максимума и последнего значения
+    ctx.fillStyle = muted; ctx.font = '9px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(fmtSpeed(Math.max.apply(null, vals)) + ' макс', padL, 9);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = col;
+    ctx.fillText(fmtSpeed(vals[vals.length - 1]) + ' Мбит/с', w - padR, h - 2);
   }
   function renderHistory() {
     var list = loadHistory();
@@ -660,14 +799,25 @@
 
   var graphState = { series: [], avg: 0, variable: '--dl' };
   var graphPulse = 0;
+  var speedHover = { idx: -1, layout: null };
   function startGraphPulse() {
     if (graphPulse) return;
-    graphPulse = setInterval(function () {
-      if (graphState.series.length >= 2) drawGraph(graphState.series, graphState.avg, graphState.variable);
-    }, 140);
+    var last = 0;
+    function tick(now) {
+      if (!graphPulse) return;
+      graphPulse = requestAnimationFrame(tick);
+      if (document.hidden) return;
+      now = now || Date.now();
+      if (now - last < 55) return;
+      last = now;
+      if (graphState.series.length >= 2) {
+        try { drawGraph(graphState.series, graphState.avg, graphState.variable); } catch (e) {}
+      }
+    }
+    graphPulse = requestAnimationFrame(tick);
   }
   function stopGraphPulse() {
-    if (graphPulse) { clearInterval(graphPulse); graphPulse = 0; }
+    if (graphPulse) { cancelAnimationFrame(graphPulse); graphPulse = 0; }
   }
   function nicerMax(v) {
     if (!(v > 0)) return 10;
@@ -680,11 +830,12 @@
     graphState.series = series || [];
     graphState.avg = avg || 0;
     graphState.variable = variable || '--dl';
+    if (!graphState.series.length) speedHover.idx = -1;
     var cv = $('#speedGraph');
     if (!cv || !cv.getContext) return;
     var dpr = window.devicePixelRatio || 1;
     var w = cv.clientWidth || 320;
-    var h = 124;
+    var h = 118;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
       cv.width = Math.round(w * dpr);
       cv.height = Math.round(h * dpr);
@@ -697,6 +848,7 @@
     var accent = cssVar('--accent');
     var muted = cssVar('--muted');
     var stroke = cssVar('--stroke');
+    var textCol = cssVar('--text');
     var data = graphState.series.slice(-140).filter(function (v) { return isFinite(v) && v >= 0; });
     var padL = 42, padR = 12, padT = 14, padB = 20;
     var plotW = w - padL - padR, plotH = h - padT - padB;
@@ -709,10 +861,12 @@
     for (var g = 0; g <= 4; g++) {
       var gy = padT + plotH * g / 4;
       ctx.beginPath();
-      ctx.strokeStyle = g === 4 ? stroke : 'rgba(128,150,180,.18)';
+      ctx.setLineDash(g === 4 ? [] : [2, 4]);
+      ctx.strokeStyle = g === 4 ? stroke : 'rgba(128,150,180,.20)';
       ctx.moveTo(padL, gy);
       ctx.lineTo(w - padR, gy);
       ctx.stroke();
+      ctx.setLineDash([]);
       ctx.fillStyle = muted;
       ctx.textAlign = 'right';
       var lv = max * (4 - g) / 4;
@@ -724,6 +878,7 @@
     ctx.fillText('Мбит/с', 5, 10);
 
     if (data.length < 2) {
+      speedHover.layout = null;
       ctx.textAlign = 'center';
       ctx.fillStyle = muted;
       ctx.font = '11px sans-serif';
@@ -733,40 +888,31 @@
 
     var x = function (i) { return padL + plotW * i / (data.length - 1); };
     var y = function (v) { return padT + plotH - plotH * Math.max(0, Math.min(1, v / max)); };
-
-    // плавная кривая (квадратичные сегменты через середины)
-    function tracePath() {
-      ctx.beginPath();
-      ctx.moveTo(x(0), y(data[0]));
-      for (var k = 1; k < data.length - 1; k++) {
-        var mx = (x(k) + x(k + 1)) / 2;
-        var my = (y(data[k]) + y(data[k + 1])) / 2;
-        ctx.quadraticCurveTo(x(k), y(data[k]), mx, my);
-      }
-      ctx.lineTo(x(data.length - 1), y(data[data.length - 1]));
-    }
+    var pts = chartPoints(x, data.map(y));
 
     // заливка под кривой
-    tracePath();
+    ctx.beginPath();
+    smoothPath(ctx, pts, true);
     ctx.lineTo(x(data.length - 1), padT + plotH);
     ctx.lineTo(x(0), padT + plotH);
     ctx.closePath();
     var grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    grad.addColorStop(0, hexToRgba(col, 0.34));
-    grad.addColorStop(0.65, hexToRgba(col, 0.10));
+    grad.addColorStop(0, hexToRgba(col, 0.36));
+    grad.addColorStop(0.6, hexToRgba(col, 0.11));
     grad.addColorStop(1, hexToRgba(col, 0.01));
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // линия с лёгким свечением
-    tracePath();
+    // линия с мягким свечением
+    ctx.beginPath();
+    smoothPath(ctx, pts, true);
     ctx.save();
     ctx.strokeStyle = col;
     ctx.lineWidth = 2.4;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.shadowColor = hexToRgba(col, 0.55);
-    ctx.shadowBlur = 7;
+    ctx.shadowBlur = 8;
     ctx.stroke();
     ctx.restore();
 
@@ -783,7 +929,22 @@
       ctx.fillStyle = muted;
       ctx.font = '9.5px sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('среднее ' + fmtSpeed(avg) + ' Мбит/с', w - padR - 2, y(avg) - 4);
+      ctx.fillText('среднее ' + fmtSpeed(avg) + ' Мбит/с', w - padR - 2, Math.max(padT + 9, y(avg) - 4));
+    }
+
+    // маркер пика
+    var peakIdx = 0;
+    for (var pi = 1; pi < data.length; pi++) if (data[pi] > data[peakIdx]) peakIdx = pi;
+    if (peakIdx !== data.length - 1 || data.length > 6) {
+      var pkx = x(peakIdx), pky = y(data[peakIdx]);
+      ctx.beginPath();
+      ctx.arc(pkx, pky, 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(textCol, 0.85);
+      ctx.fill();
+      ctx.font = '9px sans-serif';
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'center';
+      ctx.fillText('пик ' + fmtSpeed(data[peakIdx]), Math.max(padL + 34, Math.min(w - padR - 34, pkx)), Math.max(padT - 2, pky - 7));
     }
 
     // подписи оси X: секунды
@@ -826,6 +987,26 @@
     ctx.fillStyle = col;
     ctx.textAlign = 'center';
     ctx.fillText(lbl, bx + tw / 2, by + 12);
+
+    // наведение/касание: вертикаль, точка и подсказка с точным значением
+    speedHover.layout = { padL: padL, plotW: plotW, n: data.length, data: data, max: max, avg: avg, variable: graphState.variable };
+    if (speedHover.idx >= data.length) speedHover.idx = -1;
+    if (speedHover.idx >= 0) {
+      var hi = speedHover.idx, hx = x(hi), hy = y(data[hi]);
+      ctx.beginPath();
+      ctx.strokeStyle = hexToRgba(textCol, 0.25);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + plotH); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(hx, hy, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = cssVar('--bg2'); ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.stroke();
+      var rows = [{ text: 'Скорость: ' + fmtSpeed(data[hi]) + ' Мбит/с', color: col, bold: true }];
+      if (avg > 0) rows.push({ text: 'Среднее: ' + fmtSpeed(avg) + ' Мбит/с' });
+      drawChartTip(ctx, w, h, hx, hy, (hi + 1) + ' с · ' + (graphState.variable === '--ul' ? 'отдача' : 'загрузка'), rows, col);
+    }
   }
 
   var speedState = { running: false, gen: 0, ipInfo: null, server: null, profile: null };
@@ -1486,7 +1667,9 @@
     });
   })();
 
+  var lastIpAt = 0;
   function loadIpInfo() {
+    lastIpAt = Date.now();
     fetch(SPEED_BASE + '/backend/ip', { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('http');
       return r.json();
@@ -2569,8 +2752,150 @@
     copyText(text).then(function (ok) { toast(ok ? 'Отчёт по сайту скопирован' : 'Не удалось скопировать'); });
   });
 
+  // ---------------- наведение на графики (pointer + touch) ----------------
+  function bindChartHover(cv, hover, redraw) {
+    if (!cv || !cv.addEventListener) return;
+    function at(ev) {
+      var lay = hover.layout;
+      if (!lay || lay.n < 2) return;
+      var rect = cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
+      var clientX = ev.clientX;
+      if ((clientX == null || isNaN(clientX)) && ev.touches && ev.touches[0]) clientX = ev.touches[0].clientX;
+      if (clientX == null) return;
+      var left = rect ? rect.left : 0;
+      var pos = clientX - left - lay.padL;
+      var idx = Math.round(pos / (lay.plotW || 1) * (lay.n - 1));
+      idx = Math.max(0, Math.min(lay.n - 1, idx));
+      if (hover.idx !== idx) { hover.idx = idx; try { redraw(); } catch (e) {} }
+    }
+    function leave() {
+      if (hover.idx !== -1) { hover.idx = -1; try { redraw(); } catch (e) {} }
+    }
+    cv.addEventListener('pointermove', at, { passive: true });
+    cv.addEventListener('pointerdown', at, { passive: true });
+    cv.addEventListener('pointerleave', leave, { passive: true });
+    cv.addEventListener('pointercancel', leave, { passive: true });
+    cv.addEventListener('touchstart', at, { passive: true });
+    cv.addEventListener('touchmove', at, { passive: true });
+    cv.addEventListener('touchend', leave, { passive: true });
+  }
+  bindChartHover($('#speedGraph'), speedHover, function () { drawGraph(graphState.series, graphState.avg, graphState.variable); });
+  bindChartHover($('#historyGraph'), historyHover, function () { drawHistoryGraph(loadHistory()); });
+
+  // ---------------- перерисовка графиков при resize / смене темы / акцента ----------------
+  function redrawCharts() {
+    try { drawGraph(graphState.series, graphState.avg, graphState.variable); } catch (e) {}
+    try { drawHistoryGraph(loadHistory()); } catch (e) {}
+    try { document.dispatchEvent(new CustomEvent('anwsc:redraw')); } catch (e) {}
+  }
+  var chartResizeTimer = 0;
+  function queueChartRedraw() {
+    if (chartResizeTimer) clearTimeout(chartResizeTimer);
+    chartResizeTimer = setTimeout(function () { chartResizeTimer = 0; redrawCharts(); }, 140);
+  }
+  onWindow('resize', queueChartRedraw);
+  onWindow('orientationchange', queueChartRedraw);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { redrawCharts(); updateAutoTestInfo(); } });
+  document.addEventListener('anwsc:theme', redrawCharts);
+  document.addEventListener('anwsc:settings', function () { scheduleAutoTest(); redrawCharts(); });
+  if (typeof MutationObserver === 'function' && document.documentElement) {
+    try {
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          if (muts[i].attributeName === 'data-theme' || muts[i].attributeName === 'data-accent' || muts[i].attributeName === 'data-density') {
+            queueChartRedraw();
+            break;
+          }
+        }
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-accent', 'data-density'] });
+    } catch (e) {}
+  }
+
+  // ---------------- горячие клавиши: 1–7 вкладки, S тест, T тема ----------------
+  document.addEventListener('keydown', function (e) {
+    if (!e || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    var modal = document.getElementById('protocolModal');
+    if (modal && !modal.hidden) return;
+    var map = { '1': 'speed', '2': 'check', '3': 'diag', '4': 'site', '5': 'net', '6': 'vpn', '7': 'history' };
+    if (map[e.key]) { e.preventDefault(); showTab(map[e.key]); return; }
+    var k = String(e.key || '').toLowerCase();
+    if (k === 't' || k === 'е') { e.preventDefault(); if (themeBtn) themeBtn.click(); }
+    else if (k === 's' || k === 'ы') {
+      e.preventDefault();
+      if (speedState.running) stopSpeedTest(); else runBothTests();
+    }
+  });
+
+  // ---------------- сеть: online/offline и автообновление IP ----------------
+  function updateOnlineBadge() {
+    var el = $('#onlineBadge');
+    if (!el) return;
+    var on = navigator.onLine !== false;
+    el.className = 'chip small online-badge ' + (on ? 'ok' : 'bad');
+    el.innerHTML = '<i class="dot-live"></i><span>' + (on ? 'online' : 'offline') + '</span>';
+  }
+  onWindow('online', function () { updateOnlineBadge(); loadIpInfo(); loadServerInfo(); });
+  onWindow('offline', function () {
+    updateOnlineBadge();
+    var ni = $('#netInfo');
+    if (ni) ni.innerHTML = '<span class="dot bad"></span><span>Нет соединения с интернетом — проверьте Wi-Fi или мобильную сеть</span>';
+  });
+  setInterval(function () {
+    if (document.hidden || navigator.onLine === false) return;
+    if (Date.now() - lastIpAt > 300000) loadIpInfo();
+  }, 60000);
+
+  // ---------------- автотест скорости по расписанию ----------------
+  var autoTestTimer = 0;
+  var AUTO_KEY = 'nettools_auto_test_last';
+  function autoTestMinutes() {
+    try {
+      var st = window.NetToolsSettings && window.NetToolsSettings.get ? window.NetToolsSettings.get() : null;
+      var m = Number(st && st.autoTest);
+      return (m > 0 && isFinite(m)) ? m : 0;
+    } catch (e) { return 0; }
+  }
+  function autoTestLast() {
+    try { return Number(localStorage.getItem(AUTO_KEY) || 0) || 0; } catch (e) { return 0; }
+  }
+  function updateAutoTestInfo() {
+    var el = $('#autoTestInfo');
+    if (!el) return;
+    var m = autoTestMinutes();
+    if (!m) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    var last = autoTestLast();
+    var label = m >= 60 ? (m % 60 === 0 ? (m / 60) + ' ч' : (m / 60).toFixed(1) + ' ч') : m + ' мин';
+    var next = last ? last + m * 60000 : Date.now() + m * 60000;
+    el.textContent = 'Автотест: каждые ' + label + ' · ' + (last ? 'последний ' + fmtTime(last) : 'ещё не запускался') +
+      ' · следующий ' + fmtTime(next) + (speedState.running ? ' · идёт замер' : '');
+  }
+  function scheduleAutoTest() {
+    if (autoTestTimer) { clearInterval(autoTestTimer); autoTestTimer = 0; }
+    var m = autoTestMinutes();
+    if (!m) { updateAutoTestInfo(); return; }
+    if (!autoTestLast()) { try { localStorage.setItem(AUTO_KEY, String(Date.now())); } catch (e) {} }
+    updateAutoTestInfo();
+    autoTestTimer = setInterval(function () {
+      var m2 = autoTestMinutes();
+      if (!m2) return;
+      if (document.hidden || speedState.running || navigator.onLine === false) return;
+      var last = autoTestLast();
+      if (Date.now() - last >= m2 * 60000) {
+        try { localStorage.setItem(AUTO_KEY, String(Date.now())); } catch (e) {}
+        updateAutoTestInfo();
+        toast('Автозапуск теста скорости…');
+        runBothTests().then(function () { updateAutoTestInfo(); });
+      }
+    }, 30000);
+  }
+
   window.NetToolsApp = {
     showTab: showTab,
+    redrawCharts: redrawCharts,
+    scheduleAutoTest: scheduleAutoTest,
     renderHistory: renderHistory,
     historyKey: HKEY,
     runOoklaTest: runOoklaTest,
@@ -2586,6 +2911,12 @@
   renderHistory();
   resetGauge();
   drawGraph([], 0, '--dl');
+  updateOnlineBadge();
+  scheduleAutoTest();
+  try {
+    var bootHash = String(location.hash || '').replace(/^#/, '');
+    if (TAB_NAMES.indexOf(bootHash) >= 0) showTab(bootHash);
+  } catch (e) {}
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('./sw.js').catch(function () {});

@@ -179,6 +179,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('VPN: добавление файлов протоколов и сохранение профилей в разметке', /id="vpnFiles"/.test(html) && /multiple/.test(html) && /id="vpnFilesOut"/.test(html) && /id="vpnSave"/.test(html) && /id="vpnProfilesCard"/.test(html) && /id="vpnProfiles"/.test(html) && /id="vpnProfilesRefresh"/.test(html));
   check('VPN: vpn.js читает файлы, сохраняет, показывает и удаляет профили', /function handleFiles/.test(vpnJs) && /readAsText/.test(vpnJs) && /\/vpn\/profiles/.test(vpnJs) && /data-profile-del/.test(vpnJs) && /СОХРАНИТЬ В ПРОФИЛИ/.test(vpnJs) && /function loadProfiles/.test(vpnJs));
   check('VPN: все 11 форматов/протоколов и типы файлов перечислены', /\.ovpn/.test(html) && /\.conf/.test(html) && /\.json/.test(html) && /\.yaml/.test(html) && /WireGuard/.test(html) && /AmneziaWG/.test(html) && /OpenVPN/.test(html) && /VLESS Reality/.test(html) && /Trojan/.test(html) && /Shadowsocks/.test(html) && /Hysteria2/.test(html) && /IKEv2/.test(html) && /SoftEther/.test(html) && /Xray/.test(html) && /подпис/i.test(html));
+  const appJs = fs.readFileSync(root + 'app.js', 'utf8');
+  const setJs = fs.readFileSync(root + 'settings.js', 'utf8');
+  const swJs = fs.readFileSync(root + 'sw.js', 'utf8');
+  check('Графики: плавная кривая, подсказки и наведение (pointer/touch)', /function smoothPath/.test(appJs) && /function drawChartTip/.test(appJs) && /pointermove/.test(appJs) && /touchmove/.test(appJs) && /speedHover/.test(appJs) && /historyHover/.test(appJs));
+  check('Графики: оптимизация — rAF-пульс, кэш CSS-переменных, перерисовка при resize/теме', /function startGraphPulse/.test(appJs) && /requestAnimationFrame\(tick\)/.test(appJs) && /var cssCache/.test(appJs) && /MutationObserver/.test(appJs) && /queueChartRedraw/.test(appJs));
+  check('Автоматизация: автотест по расписанию и хоткеи', /autoTestMinutes/.test(appJs) && /scheduleAutoTest/.test(appJs) && /nettools_auto_test_last/.test(appJs) && /keydown/.test(appJs) && /id="setAutoTest"/.test(html) && /id="autoTestInfo"/.test(html));
+  check('Вкладка сохраняется в адресе (hash) и выбирается VPN по умолчанию', /location\.hash/.test(appJs) && /hashchange/.test(appJs) && /<option value="vpn">VPN<\/option>/.test(html) && /vpn: 'VPN'/.test(setJs));
+  check('Настройки: автотест по умолчанию выключен, варианты расписания и подсказка хоткеев', /autoTest: 'off'/.test(setJs) && /AUTO_TESTS/.test(setJs) && /<option value="180">/.test(html) && /<kbd>/.test(html) && /nettools-v15/.test(swJs));
+  check('Дизайн: подсветка карточек, метрик и интерактивных графиков', /\.card::before/.test(fs.readFileSync(root + 'styles.css', 'utf8')) && /\.auto-test-info/.test(fs.readFileSync(root + 'styles.css', 'utf8')) && /#speedGraph, #historyGraph \{ cursor: crosshair/.test(fs.readFileSync(root + 'styles.css', 'utf8')));
 
   console.log('== адрес сервера (APK/сеть)');
   check('в браузере по умолчанию адрес страницы', g.NetToolsServer.base() === '');
@@ -337,6 +346,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('настройки сохраняются в localStorage', st.theme === 'light' && st.defaultTab === 'history' && JSON.parse(localStorage.getItem('anwsc.settings.v1')).accent === 'violet');
   g.NetToolsSettings.set({ theme: 'dark', accent: 'emerald', compact: false, motion: true, defaultTab: 'speed' }, true);
   check('переключение темы и акцента обратно', document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.accent === 'emerald' && document.documentElement.dataset.density === 'comfortable');
+  g.NetToolsSettings.set({ autoTest: '60' }, true);
+  check('автотест скорости сохраняется в настройках', g.NetToolsSettings.get().autoTest === '60' && JSON.parse(localStorage.getItem('anwsc.settings.v1')).autoTest === '60' && typeof g.NetToolsApp.scheduleAutoTest === 'function');
+  g.NetToolsSettings.set({ autoTest: 'off' }, true);
+  check('автотест можно выключить, по умолчанию off', g.NetToolsSettings.get().autoTest === 'off' && g.NetToolsSettings.defaults.autoTest === 'off');
+  g.NetToolsApp.showTab('vpn');
+  check('вкладка VPN открывается и доступна как вкладка по умолчанию', document.getElementById('tab-vpn').hidden === false && !!g.NetToolsSettings.tabs.vpn);
+  g.NetToolsApp.showTab('speed');
+  let redrawOk = true;
+  const histBefore = localStorage.getItem('nettools_history_v1');
+  try { g.NetToolsApp.redrawCharts(); } catch (e) { redrawOk = false; }
+  check('перерисовка графиков (redrawCharts) не падает и не меняет историю', redrawOk && localStorage.getItem('nettools_history_v1') === histBefore);
   const sc = await g.NetToolsSettings.runSelfCheck();
   check('самодиагностика проверяет сервер, хранилище и модули', sc && sc.checks.length >= 8 && sc.checks.some(c => c.title === 'Сервер ANWSC(A)' && c.ok) && sc.checks.some(c => c.title === 'Локальное хранилище' && c.ok) && /Сервер ANWSC\(A\)/.test(els['#selfCheckOut'].innerHTML));
   localStorage.setItem('nettools_history_v1', JSON.stringify([

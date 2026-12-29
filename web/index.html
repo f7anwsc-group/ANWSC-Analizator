@@ -116,7 +116,7 @@
         </div>
 
         <div class="graph-wrap">
-          <div class="graph-head"><span id="graphTitle">Скорость по секундам</span><span class="muted small" id="graphHint">4 потока загрузки · 3 потока отдачи</span></div>
+          <div class="graph-head"><span id="graphTitle">Скорость по секундам</span><span class="muted small" id="graphHint">4 потока · 3 потока · наведите для точных значений</span></div>
           <canvas id="speedGraph" height="110"></canvas>
         </div>
 
@@ -125,6 +125,7 @@
           <button id="speedBtnOokla" class="primary secondary-speed" type="button">ТЕСТ SPEEDTEST.NET</button>
         </div>
         <div id="speedStatus" class="status">«Начать тест» запускает два замера подряд: сначала методика speedtest-ru.ru (4 потока загрузки, 3 отдачи, 15 с), затем speedtest.net (Ookla) по ближайшему серверу. Оба графика и результата сохраняются в истории. Кнопка «Тест speedtest.net» запускает только Ookla.</div>
+        <div id="autoTestInfo" class="auto-test-info muted small" hidden></div>
 
         <div id="speedResult" class="result-box" hidden>
           <div class="result-heading">Результат замера</div>
@@ -456,10 +457,24 @@
             <option value="diag">Диагностика</option>
             <option value="site">Сайт</option>
             <option value="net">Сеть</option>
+            <option value="vpn">VPN</option>
             <option value="history">История</option>
           </select>
         </div>
+        <div class="field">
+          <label for="setAutoTest">Автотест скорости по расписанию</label>
+          <select id="setAutoTest" class="api-select">
+            <option value="off">Выключен</option>
+            <option value="30">Каждые 30 минут</option>
+            <option value="60">Каждый час</option>
+            <option value="180">Каждые 3 часа</option>
+            <option value="360">Каждые 6 часов</option>
+            <option value="1440">Раз в сутки</option>
+          </select>
+          <p class="muted small">Автозапуск работает, пока приложение открыто на активной вкладке; результаты сохраняются в истории. По умолчанию выключен.</p>
+        </div>
         <label class="switch-row"><input id="setErrorCapture" type="checkbox"><span class="switch"></span><span><b>Захватывать ошибки приложения</b><small class="muted">журнал JS-ошибок, промисов, сети и HTTP 5xx</small></span></label>
+        <p class="muted small hotkeys-hint">Горячие клавиши: <kbd>1</kbd>–<kbd>7</kbd> — вкладки, <kbd>S</kbd> — тест скорости, <kbd>T</kbd> — тема. Текущая вкладка сохраняется в адресе.</p>
         <div class="btn-row settings-actions">
           <button id="setOpenServer" class="pill small" type="button">Адрес сервера</button>
           <button id="setClearScan" class="pill small" type="button">Удалить сохранённый скан</button>
@@ -674,7 +689,7 @@
       <div class="card graph-card" id="historyGraphCard" hidden>
         <div class="graph-head"><span>Динамика замеров скорости</span><span id="historyLegend" class="chart-legend inline-legend"></span></div>
         <canvas id="historyGraph" height="150"></canvas>
-        <div class="muted small graph-note">Сплошные линии — загрузка и отдача (Мбит/с, левая шкала), пунктир — пинг (своя шкала). Показаны последние 12 замеров.</div>
+        <div class="muted small graph-note">Сплошные линии — загрузка и отдача (Мбит/с, левая шкала), пунктир — пинг (своя шкала). Показаны последние 12 замеров. Наведите курсор или коснитесь графика, чтобы увидеть точные значения.</div>
       </div>
       <div id="historyEmpty" class="empty">
         <div class="empty-title">Пока пусто</div>

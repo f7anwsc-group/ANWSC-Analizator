@@ -3,8 +3,9 @@
 (function () {
   'use strict';
   var KEY = 'anwsc.settings.v1';
-  var DEFAULTS = { theme: 'auto', accent: 'emerald', compact: false, motion: true, defaultTab: 'speed', errorCapture: true };
-  var TABS = { speed: 'Скорость', check: 'Хост', diag: 'Диагностика', site: 'Сайт', net: 'Сеть', history: 'История' };
+  var DEFAULTS = { theme: 'auto', accent: 'emerald', compact: false, motion: true, defaultTab: 'speed', errorCapture: true, autoTest: 'off' };
+  var TABS = { speed: 'Скорость', check: 'Хост', diag: 'Диагностика', site: 'Сайт', net: 'Сеть', vpn: 'VPN', history: 'История' };
+  var AUTO_TESTS = { off: 'выключен', '30': 'каждые 30 минут', '60': 'каждый час', '180': 'каждые 3 часа', '360': 'каждые 6 часов', '1440': 'раз в сутки' };
   var ACCENTS = { emerald: 'Изумрудный', cyan: 'Лазурный', violet: 'Фиолетовый', amber: 'Янтарный', rose: 'Розовый' };
   var settings = {};
   var lastCheck = null;
@@ -36,6 +37,7 @@
         if (typeof raw.compact === 'boolean') out.compact = raw.compact;
         if (typeof raw.motion === 'boolean') out.motion = raw.motion;
         if (typeof raw.errorCapture === 'boolean') out.errorCapture = raw.errorCapture;
+        if (raw.autoTest != null && AUTO_TESTS[String(raw.autoTest)]) out.autoTest = String(raw.autoTest);
         if (typeof raw.defaultTab === 'string') {
           if (TABS[raw.defaultTab]) out.defaultTab = raw.defaultTab;
           else if (raw.defaultTab === 'integrations') out.defaultTab = 'speed';
@@ -91,6 +93,7 @@
     var m = $('setMotion'); if (m) m.checked = !!settings.motion;
     var e = $('setErrorCapture'); if (e) e.checked = !!settings.errorCapture;
     var s = $('setDefaultTab'); if (s) s.value = TABS[settings.defaultTab] ? settings.defaultTab : 'speed';
+    var at = $('setAutoTest'); if (at) at.value = AUTO_TESTS[settings.autoTest] ? settings.autoTest : 'off';
     var info = $('setStorage'); if (info) info.textContent = 'Использовано локальное хранилище: ' + storageInfo() + '.';
     var ver = $('setVersion');
     if (ver) ver.textContent = 'ANWSC(Analizator) · Rust-сервер + веб-интерфейс · ' + (location.host || 'локальный файл') + ' · ' + new Date().getFullYear();
@@ -98,6 +101,10 @@
   function set(patch, silent) {
     Object.keys(patch).forEach(function (k) { if (k in DEFAULTS) settings[k] = patch[k]; });
     save(); apply(); render();
+    try {
+      var copy = {}; Object.keys(settings).forEach(function (k) { copy[k] = settings[k]; });
+      if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('anwsc:settings', { detail: { settings: copy } }));
+    } catch (e) {}
     if (!silent) toast('Настройки сохранены');
   }
   function onThemeButton(theme) {
@@ -222,6 +229,12 @@
     if (s) s.addEventListener('change', function () {
       if (TABS[s.value]) { set({ defaultTab: s.value }, true); toast('Вкладка при запуске: ' + TABS[s.value]); }
     });
+    var at = $('setAutoTest');
+    if (at) at.addEventListener('change', function () {
+      var v = AUTO_TESTS[at.value] ? at.value : 'off';
+      set({ autoTest: v }, true);
+      toast(v === 'off' ? 'Автотест скорости выключен' : 'Автотест скорости: ' + AUTO_TESTS[v]);
+    });
     var b;
     if ((b = $('setExport'))) b.addEventListener('click', exportSettings);
     if ((b = $('setReset'))) b.addEventListener('click', reset);
@@ -247,7 +260,11 @@
     apply();
     bind();
     render();
-    if (window.NetToolsApp && TABS[settings.defaultTab]) {
+    var initTab = '';
+    try { initTab = String(location.hash || '').replace(/^#/, ''); } catch (e) {}
+    if (window.NetToolsApp && TABS[initTab]) {
+      try { window.NetToolsApp.showTab(initTab); } catch (e) {}
+    } else if (window.NetToolsApp && TABS[settings.defaultTab]) {
       try { window.NetToolsApp.showTab(settings.defaultTab); } catch (e) {}
     }
     document.addEventListener('anwsc:theme', function (ev) {
@@ -278,6 +295,7 @@
     exportSettings: exportSettings,
     defaults: DEFAULTS,
     tabs: TABS,
+    autoTests: AUTO_TESTS,
     accents: ACCENTS
   };
 })();
