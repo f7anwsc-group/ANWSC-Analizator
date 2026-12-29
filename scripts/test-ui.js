@@ -176,6 +176,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const vpnJs = fs.readFileSync(root + 'vpn.js', 'utf8');
   check('VPN: проверка endpoint и русские ошибки в vpn.js', /\/vpn\/endpoint/.test(vpnJs) && /ПРОВЕРИТЬ СЕРВЕР/.test(vpnJs) && /Нет связи с сервером ANWSC\(A\)/.test(vpnJs) && /ПРОВЕРИТЬ КОНФИГ/.test(html) && /data-tab="vpn"/.test(html));
   check('VPN: в vpn.js есть разбор endpoint host:port и защита от пустого порта', /function parseEndpoint/.test(vpnJs) && /port >= 1 && port <= 65535/.test(vpnJs));
+  check('VPN: добавление файлов протоколов и сохранение профилей в разметке', /id="vpnFiles"/.test(html) && /multiple/.test(html) && /id="vpnFilesOut"/.test(html) && /id="vpnSave"/.test(html) && /id="vpnProfilesCard"/.test(html) && /id="vpnProfiles"/.test(html) && /id="vpnProfilesRefresh"/.test(html));
+  check('VPN: vpn.js читает файлы, сохраняет, показывает и удаляет профили', /function handleFiles/.test(vpnJs) && /readAsText/.test(vpnJs) && /\/vpn\/profiles/.test(vpnJs) && /data-profile-del/.test(vpnJs) && /СОХРАНИТЬ В ПРОФИЛИ/.test(vpnJs) && /function loadProfiles/.test(vpnJs));
+  check('VPN: все 11 форматов/протоколов и типы файлов перечислены', /\.ovpn/.test(html) && /\.conf/.test(html) && /\.json/.test(html) && /\.yaml/.test(html) && /WireGuard/.test(html) && /AmneziaWG/.test(html) && /OpenVPN/.test(html) && /VLESS Reality/.test(html) && /Trojan/.test(html) && /Shadowsocks/.test(html) && /Hysteria2/.test(html) && /IKEv2/.test(html) && /SoftEther/.test(html) && /Xray/.test(html) && /подпис/i.test(html));
 
   console.log('== адрес сервера (APK/сеть)');
   check('в браузере по умолчанию адрес страницы', g.NetToolsServer.base() === '');

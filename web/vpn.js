@@ -9,10 +9,12 @@
   var els = {
     card: $('#vpnCard'), status: $('#vpnStatus'), protocols: $('#vpnProtocols'), protocol: $('#vpnProtocol'),
     input: $('#vpnConfig'), analyze: $('#vpnAnalyze'), fetch: $('#vpnFetch'), network: $('#vpnNetwork'),
-    updates: $('#vpnUpdates'), clear: $('#vpnClear'), out: $('#vpnOut')
+    updates: $('#vpnUpdates'), clear: $('#vpnClear'), out: $('#vpnOut'),
+    files: $('#vpnFiles'), filesOut: $('#vpnFilesOut'), save: $('#vpnSave'),
+    profiles: $('#vpnProfiles'), profilesRefresh: $('#vpnProfilesRefresh')
   };
   if (!els.card) return;
-  var state = { statusLoaded: false, busy: false, fetched: '', status: null };
+  var state = { statusLoaded: false, busy: false, fetched: '', status: null, files: [], profiles: [] };
 
   var RULES = {
     wireguard: '[Interface]\nPrivateKey = ...\nAddress = 10.0.0.2/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = ...\nEndpoint = vpn.example.com:51820\nAllowedIPs = 0.0.0.0/0',
@@ -110,10 +112,13 @@
     return { host: host, port: port };
   }
 
-  function bindEndpointButtons() {
-    if (!els.out) return;
-    var btns = els.out.querySelectorAll ? els.out.querySelectorAll('.vpn-ep-btn') : [];
+  function bindEndpointButtons(root) {
+    var scope = root || els.out;
+    if (!scope || !scope.querySelectorAll) return;
+    var btns = scope.querySelectorAll('.vpn-ep-btn');
     Array.prototype.forEach.call(btns, function (btn) {
+      if (btn.__vpnBound) return;
+      btn.__vpnBound = true;
       btn.addEventListener('click', function () {
         var host = btn.getAttribute('data-host') || '';
         var port = Number(btn.getAttribute('data-port') || 0);
@@ -240,6 +245,173 @@
     }
   }
 
+  function fmtSize(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' Б';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' КБ';
+    return (n / 1024 / 1024).toFixed(2) + ' МБ';
+  }
+  function fmtDate(sec) {
+    if (!sec) return '—';
+    try { return new Date(sec * 1000).toLocaleString('ru-RU'); } catch (e) { return String(sec); }
+  }
+  function readFileText(file) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || '')); };
+        reader.onerror = function () { reject(new Error('Не удалось прочитать файл ' + (file && file.name ? file.name : ''))); };
+        reader.readAsText(file);
+      } catch (e) { reject(e); }
+    });
+  }
+
+  function renderFiles() {
+    if (!els.filesOut) return;
+    if (!state.files.length) { els.filesOut.innerHTML = ''; return; }
+    els.filesOut.innerHTML = state.files.map(function (f, i) {
+      var d = f.data;
+      var st = f.status === 'wait' ? '<span class="muted small">Проверяем…</span>'
+        : f.status === 'ok' && d ? '<span class="chip ok">' + esc(d.protocolTitle || d.protocol) + '</span> <span class="muted small">' + esc(d.endpoint || '') + '</span>'
+        : '<span class="chip bad">ошибка</span> <span class="muted small">' + esc(f.error || 'не распознан') + '</span>';
+      var actions = '<div class="vpn-actions">' +
+        '<button class="pill small" data-file-open="' + i + '" type="button">ОТКРЫТЬ В ПОЛЕ</button>' +
+        (f.status === 'ok' ? '<button class="pill small" data-file-save="' + i + '" type="button">СОХРАНИТЬ В ПРОФИЛИ</button>' : '') +
+        '<button class="pill small" data-file-remove="' + i + '" type="button">УБРАТЬ</button></div>';
+      return '<div class="vpn-result ' + (f.status === 'ok' ? 'ok' : (f.status === 'bad' ? 'bad' : '')) + '">' +
+        '<div class="vpn-result-title">' + esc(f.name) + ' <span class="muted small">· ' + fmtSize(f.size) + '</span></div>' +
+        '<div class="vpn-kv"><span>Формат</span><b>' + st + '</b></div>' + actions + '</div>';
+    }).join('');
+    Array.prototype.forEach.call(els.filesOut.querySelectorAll('[data-file-open]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var f = state.files[Number(btn.getAttribute('data-file-open'))];
+        if (!f) return;
+        els.input.value = f.content;
+        els.input.scrollIntoView && els.input.scrollIntoView({ block: 'center' });
+        analyze();
+      });
+    });
+    Array.prototype.forEach.call(els.filesOut.querySelectorAll('[data-file-save]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var f = state.files[Number(btn.getAttribute('data-file-save'))];
+        if (f) saveProfileText(f.content, f.name);
+      });
+    });
+    Array.prototype.forEach.call(els.filesOut.querySelectorAll('[data-file-remove]'), function (btn) {
+      btn.addEventListener('click', function () {
+        state.files.splice(Number(btn.getAttribute('data-file-remove')), 1);
+        renderFiles();
+      });
+    });
+  }
+
+  async function handleFiles(fileList) {
+    var list = Array.prototype.slice.call(fileList || []);
+    if (!list.length) return;
+    if (list.length > 20) {
+      list = list.slice(0, 20);
+      if (els.out) els.out.innerHTML = '<div class="vpn-result bad">За один раз можно добавить не более 20 файлов.</div>';
+    }
+    var startIndex = state.files.length;
+    for (var i = 0; i < list.length; i++) {
+      var file = list[i];
+      var entry = { name: file.name || ('файл ' + (i + 1)), size: file.size || 0, content: '', status: 'wait', data: null, error: '' };
+      if (entry.size > 1024 * 1024) {
+        entry.status = 'bad'; entry.error = 'файл больше 1 МБ — уменьшите конфиг';
+        state.files.push(entry);
+        continue;
+      }
+      state.files.push(entry);
+      try {
+        entry.content = await readFileText(file);
+        var d = await call('/vpn/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: entry.content }) });
+        entry.data = d;
+        entry.status = 'ok';
+      } catch (e) {
+        entry.status = 'bad';
+        entry.error = failText(e);
+        logError('файл ' + entry.name + ' не распознан', entry.error);
+      }
+      renderFiles();
+    }
+    if (els.files) { try { els.files.value = ''; } catch (e) {} }
+    renderFiles();
+  }
+
+  async function saveProfileText(input, label) {
+    var text = String(input == null ? '' : input).trim();
+    if (!text) {
+      if (els.filesOut) els.filesOut.innerHTML = '<div class="vpn-result bad">Добавьте файл протокола, вставьте конфиг или HTTPS-ссылку на подписку, затем повторите сохранение.</div>';
+      return null;
+    }
+    if (els.out) els.out.innerHTML = '<div class="vpn-result"><span class="muted small">Сохраняем VPN-профиль' + (label ? ' (' + esc(label) + ')' : '') + '…</span></div>';
+    try {
+      var d = await call('/vpn/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: text }) });
+      var saved = (d.saved || []).map(function (x) {
+        return '<div class="vpn-kv"><span>' + esc(x.protocolTitle || x.protocol) + '</span><b>' + esc(x.name || '—') + ' · <span class="mono">' + esc(x.endpoint || '—') + '</span></b></div>';
+      }).join('');
+      if (els.out) els.out.innerHTML = '<div class="vpn-result ok"><div class="vpn-result-title">Сохранено профилей: ' + esc(d.count || 0) + '</div>' + saved + '</div>';
+      await loadProfiles();
+      return d;
+    } catch (e) {
+      if (els.out) els.out.innerHTML = '<div class="vpn-result bad">Не удалось сохранить профиль: ' + esc(failText(e)) + '</div>';
+      logError('профиль не сохранён', failText(e));
+      return null;
+    }
+  }
+
+  async function saveProfile() {
+    return saveProfileText(els.input ? els.input.value : '', '');
+  }
+
+  function renderProfiles() {
+    if (!els.profiles) return;
+    var items = state.profiles || [];
+    if (!items.length) {
+      els.profiles.innerHTML = '<span class="muted small">Профилей пока нет. Добавьте файл протокола (например, .ovpn или .conf), вставьте конфиг и нажмите «СОХРАНИТЬ ПРОФИЛЬ» — профиль появится здесь и будет доступен после перезапуска.</span>';
+      return;
+    }
+    els.profiles.innerHTML = items.map(function (p) {
+      var ep = p.endpoint ? '<div class="vpn-kv"><span>Сервер</span><b class="mono">' + esc(p.endpoint) + '</b></div>' : '';
+      var btns = '<div class="vpn-actions">' +
+        (p.endpoint ? epButton(p.endpoint) : '') +
+        '<button class="pill small" data-profile-del="' + esc(p.id) + '" type="button">УДАЛИТЬ</button></div>';
+      return '<div class="vpn-result ' + (p.valid === false ? 'bad' : 'ok') + '">' +
+        '<div class="vpn-result-title">' + esc(p.protocolTitle || p.protocol) + (p.name ? ' · ' + esc(p.name) : '') + '</div>' +
+        ep +
+        '<div class="vpn-kv"><span>Сохранён</span><b>' + esc(fmtDate(p.savedAt)) + ' · ' + fmtSize(p.bytes) + '</b></div>' +
+        (p.singboxCompatible ? '<div class="vpn-kv"><span>sing-box</span><b>профиль поддерживается</b></div>' : '') +
+        '<div class="vpn-ep-box">' + btns + '<div class="vpn-ep-out"></div></div></div>';
+    }).join('');
+    bindEndpointButtons(els.profiles);
+    Array.prototype.forEach.call(els.profiles.querySelectorAll('[data-profile-del]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-profile-del');
+        btn.disabled = true;
+        call('/vpn/profiles/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })
+          .then(function () { return loadProfiles(); })
+          .catch(function (e) {
+            btn.disabled = false;
+            if (els.out) els.out.innerHTML = '<div class="vpn-result bad">Не удалось удалить профиль: ' + esc(failText(e)) + '</div>';
+          });
+      });
+    });
+  }
+
+  async function loadProfiles() {
+    if (!els.profiles) return null;
+    try {
+      var d = await call('/vpn/profiles');
+      state.profiles = d.items || [];
+      renderProfiles();
+      return d;
+    } catch (e) {
+      els.profiles.innerHTML = '<span class="muted small">Список профилей недоступен: ' + esc(failText(e)) + '</span>';
+      logError('список профилей недоступен', failText(e));
+      return null;
+    }
+  }
+
   async function networkTest() {
     if (state.busy) return null;
     state.busy = true;
@@ -289,6 +461,9 @@
   }
 
   if (els.protocol) els.protocol.addEventListener('change', applyPlaceholder);
+  if (els.files) els.files.addEventListener('change', function () { handleFiles(els.files.files); });
+  if (els.save) els.save.addEventListener('click', saveProfile);
+  if (els.profilesRefresh) els.profilesRefresh.addEventListener('click', function () { loadProfiles(); });
   if (els.analyze) els.analyze.addEventListener('click', analyze);
   if (els.fetch) els.fetch.addEventListener('click', fetchSubscription);
   if (els.network) els.network.addEventListener('click', networkTest);
@@ -297,7 +472,7 @@
   applyPlaceholder();
 
   window.NetToolsVpn = {
-    refresh: function () { if (!state.statusLoaded) loadStatus(); },
+    refresh: function () { if (!state.statusLoaded) loadStatus(); loadProfiles(); },
     reloadStatus: function () { return loadStatus(true); },
     analyze: analyze,
     fetchSubscription: fetchSubscription,
@@ -305,9 +480,17 @@
     checkUpdates: checkUpdates,
     checkEndpoint: checkEndpoint,
     parseEndpoint: parseEndpoint,
+    handleFiles: handleFiles,
+    saveProfile: saveProfile,
+    saveProfileText: saveProfileText,
+    loadProfiles: loadProfiles,
+    deleteProfile: function (id) { return call('/vpn/profiles/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) }).then(loadProfiles); },
+    files: function () { return state.files; },
+    profiles: function () { return state.profiles; },
     clear: clearAll,
     state: function () { return state; }
   };
-  if (typeof document !== 'undefined' && document.readyState !== 'loading') loadStatus();
-  else if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function () { loadStatus(); });
+  function boot() { loadStatus(); loadProfiles(); }
+  if (typeof document !== 'undefined' && document.readyState !== 'loading') boot();
+  else if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', boot);
 })();

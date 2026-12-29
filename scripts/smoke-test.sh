@@ -8,9 +8,10 @@ if [ ! -x "$BIN" ]; then
 fi
 PORT="${TEST_PORT:-18080}"
 LOG="$(mktemp)"
-PORT="$PORT" "$BIN" >"$LOG" 2>&1 &
+TMPCFG="$(mktemp -d)"
+PORT="$PORT" XDG_CONFIG_HOME="$TMPCFG" "$BIN" >"$LOG" 2>&1 &
 PID=$!
-trap 'kill "$PID" 2>/dev/null || true; rm -f "$LOG"' EXIT
+trap 'kill "$PID" 2>/dev/null || true; rm -f "$LOG"; rm -rf "$TMPCFG"' EXIT
 BASE="http://127.0.0.1:$PORT"
 UP=0
 for _ in $(seq 1 60); do
@@ -41,6 +42,9 @@ expect_contains "выбор типа VirusTotal и хеш" "$INDEX" 'value="file
 expect_contains "вкладка VPN в разметке" "$INDEX" 'data-tab="vpn"'
 expect_contains "панель VPN в разметке" "$INDEX" 'id="tab-vpn"'
 expect_contains "поле VPN-конфига в разметке" "$INDEX" 'id="vpnConfig"'
+expect_contains "выбор файлов протоколов VPN в разметке" "$INDEX" 'id="vpnFiles"'
+expect_contains "карточка сохранённых VPN-профилей" "$INDEX" 'id="vpnProfilesCard"'
+expect_contains "кнопка сохранения VPN-профиля" "$INDEX" 'id="vpnSave"'
 expect_contains "ссылка на репозиторий ANWSC(VPN)" "$INDEX" 'github.com/plevokvselennoy47/anwsc-vpn-'
 expect_contains "отдельная кнопка настроек в разметке" "$INDEX" 'id="settingsBtn"'
 expect_contains "панель настроек в разметке" "$INDEX" 'id="tab-settings"'
@@ -210,7 +214,28 @@ expect_contains "VPN: endpoint с задержкой TCP" "$(curl -s -m 15 -X PO
 expect_contains "VPN: endpoint с некорректным портом" "$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"host":"1.1.1.1","port":0}' "$BASE/vpn/endpoint")" '"error":"bad_port"'
 expect_contains "VPN: endpoint с некорректным хостом" "$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"host":"bad host!","port":443}' "$BASE/vpn/endpoint")" '"error":"bad_host"'
 expect_contains "VPN: endpoint с закрытым портом -> ok:false" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"host":"127.0.0.1","port":9}' "$BASE/vpn/endpoint" || true)" '"ok":false'
+expect_eq "VPN: профилей изначально нет" "$(curl -s -m 5 "$BASE/vpn/profiles" | grep -o '"count":[0-9]*' || true)" '"count":0'
+SAVED="$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d "{\"input\":\"$WG\"}" "$BASE/vpn/profiles" || true)"
+expect_contains "VPN: сохранение WireGuard-профиля" "$SAVED" '"count":1'
+expect_contains "VPN: id профиля с протоколом" "$SAVED" '"id":"wireguard-'
+expect_contains "VPN: профиль сохранён без утечки ключа" "$SAVED" '"ok":true'
+expect_eq "VPN: приватный ключ не возвращается при сохранении" "$(printf '%s' "$SAVED" | grep -c 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8' || true)" "0"
+VLESS='vless://11111111-2222-3333-4444-555555555555@vpn.example.com:443?security=reality&sni=example.com&fp=chrome&pbk=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG&sid=ab12&type=tcp#Node'
+expect_contains "VPN: сохранение VLESS-профиля" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d "{\"input\":\"$VLESS\"}" "$BASE/vpn/profiles" || true)" '"protocol":"vless-reality"'
+PLIST="$(curl -s -m 5 "$BASE/vpn/profiles")"
+expect_contains "VPN: список профилей содержит 2 записи" "$PLIST" '"count":2'
+expect_contains "VPN: в списке есть WireGuard и VLESS" "$PLIST" '"protocolTitle":"WireGuard"'
+expect_contains "VPN: в списке VLESS Reality" "$PLIST" '"protocolTitle":"VLESS Reality"'
+expect_eq "VPN: секреты не отдаются в списке профилей" "$(printf '%s' "$PLIST" | grep -c 'PrivateKey\|AAECAwQFBgc' || true)" "0"
+expect_contains "VPN: мусорный профиль не сохраняется" "$(curl -s -m 15 -X POST -H 'Content-Type: application/json' -d '{"input":"просто текст"}' "$BASE/vpn/profiles")" '"error":"vpn_invalid"'
+expect_contains "VPN: пустой профиль" "$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"input":""}' "$BASE/vpn/profiles")" '"error":"vpn_invalid"'
+PID="$(printf '%s' "$SAVED" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')"
+expect_contains "VPN: удаление профиля" "$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d "{\"id\":\"$PID\"}" "$BASE/vpn/profiles/delete")" '"ok":true'
+expect_eq "VPN: после удаления остался 1 профиль" "$(curl -s -m 5 "$BASE/vpn/profiles" | grep -o '"count":[0-9]*' || true)" '"count":1'
+expect_contains "VPN: некорректный id удаления" "$(curl -s -m 5 -X POST -H 'Content-Type: application/json' -d '{"id":"../etc/passwd"}' "$BASE/vpn/profiles/delete")" '"error":"vpn_invalid"'
+expect_contains "VPN: статус показывает число профилей" "$(curl -s -m 15 "$BASE/vpn/status")" '"profilesCount":1'
 expect_contains "VPN: vpn.js содержит проверку endpoint" "$(curl -s -m 5 "$BASE/vpn.js")" '/vpn/endpoint'
+expect_contains "VPN: vpn.js поддерживает добавление файлов протоколов" "$(curl -s -m 5 "$BASE/vpn.js")" 'readAsText'
 expect_eq "VPN: GET /vpn/endpoint -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/vpn/endpoint")" "405"
 expect_eq "VPN: POST /vpn/status -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$BASE/vpn/status")" "405"
 expect_eq "VPN: GET /vpn/analyze -> 405" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/vpn/analyze")" "405"

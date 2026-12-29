@@ -1226,6 +1226,59 @@ async fn handle_vpn(method: &Method, path: &str, uri: Uri, body: Incoming, heade
             }
         }).await;
     }
+    if path == "/vpn/profiles" {
+        if method == Method::GET {
+            let res = tokio::task::spawn_blocking(vpn::list_profiles).await;
+            return match res {
+                Ok(v) => vpn_json(StatusCode::OK, v),
+                Err(_) => vpn_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "ok": false, "error": "internal", "message": "Не удалось получить список VPN-профилей" })),
+            };
+        }
+        if method != Method::POST {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        if !same_origin_only(headers) {
+            return plain(StatusCode::FORBIDDEN, "forbidden");
+        }
+        let Ok(collected) = Limited::new(body, 2 * 1024 * 1024).collect().await else {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "bad_request", "message": "Слишком большой запрос: конфиг ограничен 1 МБ" }));
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&collected.to_bytes()) else {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "bad_request", "message": "Некорректный JSON в запросе" }));
+        };
+        let input = v.get("input").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        return vpn_blocking(async move {
+            let joined = tokio::task::spawn_blocking(move || vpn::save_profiles(&input));
+            match tokio::time::timeout(Duration::from_secs(30), joined).await {
+                Ok(Ok(Ok(v))) => Ok(v),
+                Ok(Ok(Err(msg))) => Err(vpn_err(StatusCode::UNPROCESSABLE_ENTITY, "vpn_invalid", msg)),
+                Ok(Err(_)) => Err(vpn_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Не удалось сохранить VPN-профиль")),
+                Err(_) => Err(vpn_err(StatusCode::GATEWAY_TIMEOUT, "timeout", "Превышено время ожидания сохранения профиля (30 с)")),
+            }
+        }).await;
+    }
+    if path == "/vpn/profiles/delete" {
+        if method != Method::POST {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+        }
+        if !same_origin_only(headers) {
+            return plain(StatusCode::FORBIDDEN, "forbidden");
+        }
+        let Ok(collected) = Limited::new(body, 4096).collect().await else {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "bad_request", "message": "Слишком большой запрос" }));
+        };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&collected.to_bytes()) else {
+            return vpn_json(StatusCode::BAD_REQUEST, json!({ "ok": false, "error": "bad_request", "message": "Некорректный JSON в запросе" }));
+        };
+        let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        return vpn_blocking(async move {
+            match tokio::task::spawn_blocking(move || vpn::delete_profile(&id)).await {
+                Ok(Ok(v)) => Ok(v),
+                Ok(Err(msg)) => Err(vpn_err(StatusCode::UNPROCESSABLE_ENTITY, "vpn_invalid", msg)),
+                Err(_) => Err(vpn_err(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Не удалось удалить VPN-профиль")),
+            }
+        }).await;
+    }
     if path == "/vpn/endpoint" {
         if method != Method::POST {
             return plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
@@ -1413,7 +1466,7 @@ async fn main() {
     println!("ANWSC(Analizator) (Rust): http://{}:{} (HOST={}, PORT={})", host, port, host, port);
     println!("API-прокси: /proxy?url=... (check-host.net, speedtest-ru.ru, detector404.ru, downdetector.com, 2ip.io, virustotal.com)");
     println!("AI: POST /ai (OpenAI-совместимые API), GET /ai/check?base=...");
-    println!("VPN (ANWSC VPN): GET /vpn/status, POST /vpn/analyze, POST /vpn/fetch, POST /vpn/endpoint, GET /vpn/network-test, GET /vpn/updates");
+    println!("VPN (ANWSC VPN): GET /vpn/status, POST/GET /vpn/profiles, POST /vpn/profiles/delete, POST /vpn/analyze, POST /vpn/fetch, POST /vpn/endpoint, GET /vpn/network-test, GET /vpn/updates");
     println!("Аудит: /scan (уязвимости портов), /cve, /outage (Detector404 и Downdetector), /resolve, /speedtest (speedtest.net, живые сэмплы), /wifi/status, /wifi/crack");
     println!("Статика встроена в бинарник: {} файлов, gzip + ETag", ASSETS.len());
 

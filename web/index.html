@@ -631,6 +631,12 @@
           </select>
         </div>
         <div class="field">
+          <label for="vpnFiles">Файлы протоколов VPN (можно выбрать несколько)</label>
+          <input type="file" id="vpnFiles" multiple accept=".conf,.ovpn,.wg,.json,.yaml,.yml,.txt,.ss,.toml,.ini,.vpn,.amneziawg,.sswan">
+          <p class="muted small">WireGuard и AmneziaWG (.conf), OpenVPN (.ovpn), VLESS Reality / Trojan / Shadowsocks / Hysteria2 / Xray (.json, .yaml, .txt, ссылки), IKEv2, SoftEther и файлы подписок (список ссылок или base64). Файлы читаются локально в браузере и передаются только на ваш сервер ANWSC(A).</p>
+        </div>
+        <div id="vpnFilesOut" class="vpn-out" aria-live="polite"></div>
+        <div class="field">
           <label for="vpnConfig">Конфиг или HTTPS-ссылка на подписку</label>
           <textarea id="vpnConfig" rows="7" spellcheck="false" autocomplete="off" placeholder="Вставьте конфиг WireGuard / OpenVPN / VLESS Reality / Trojan / Shadowsocks / Hysteria2 / Xray или HTTPS-ссылку на подписку"></textarea>
         </div>
@@ -638,10 +644,17 @@
           <button class="pill" id="vpnAnalyze" type="button">ПРОВЕРИТЬ КОНФИГ</button>
           <button class="pill" id="vpnFetch" type="button">ЗАГРУЗИТЬ ПОДПИСКУ</button>
           <button class="pill" id="vpnNetwork" type="button">ПРОВЕРИТЬ СЕТЬ</button>
+          <button class="pill" id="vpnSave" type="button">СОХРАНИТЬ ПРОФИЛЬ</button>
           <button class="pill" id="vpnUpdates" type="button">ОБНОВЛЕНИЯ</button>
           <button class="pill" id="vpnClear" type="button">ОЧИСТИТЬ</button>
         </div>
         <div id="vpnOut" class="vpn-out" aria-live="polite"></div>
+      </div>
+      <div class="card" id="vpnProfilesCard">
+        <div class="card-title">Мои VPN-профили</div>
+        <p class="muted small">Сохранённые файлы протоколов и подписки хранятся на сервере ANWSC(A) в приватном каталоге (права 0600), в интерфейсе показываются только метаданные без ключей и паролей.</p>
+        <div class="row vpn-actions"><button class="pill small" id="vpnProfilesRefresh" type="button">ОБНОВИТЬ СПИСОК</button></div>
+        <div id="vpnProfiles" class="vpn-out"><span class="muted small">Загружаем профили…</span></div>
       </div>
       <div class="card" id="vpnProtocolsCard">
         <div class="card-title">Поддерживаемые протоколы и системные инструменты</div>
