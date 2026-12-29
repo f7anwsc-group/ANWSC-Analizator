@@ -7,9 +7,12 @@
 //! Секреты конфигов не возвращаются клиенту и не сохраняются на сервере.
 
 pub mod import;
+#[allow(dead_code)] // вендоренный API ANWSC(VPN): часть функций используется позже/в десктоп-клиенте
 pub mod network;
+#[allow(dead_code)] // вендоренный API ANWSC(VPN): хранилище профилей реализовано в mod.rs
 pub mod profile;
 pub mod singbox;
+#[allow(dead_code)] // вендоренный API ANWSC(VPN): константа версии апдейтера
 pub mod updater;
 
 use serde_json::{json, Value};

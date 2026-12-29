@@ -98,13 +98,15 @@
     var ver = $('setVersion');
     if (ver) ver.textContent = 'ANWSC(Analizator) · Rust-сервер + веб-интерфейс · ' + (location.host || 'локальный файл') + ' · ' + new Date().getFullYear();
   }
-  function set(patch, silent) {
-    Object.keys(patch).forEach(function (k) { if (k in DEFAULTS) settings[k] = patch[k]; });
-    save(); apply(); render();
+  function notifySettings() {
     try {
       var copy = {}; Object.keys(settings).forEach(function (k) { copy[k] = settings[k]; });
       if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('anwsc:settings', { detail: { settings: copy } }));
     } catch (e) {}
+  }
+  function set(patch, silent) {
+    Object.keys(patch).forEach(function (k) { if (k in DEFAULTS) settings[k] = patch[k]; });
+    save(); apply(); render(); notifySettings();
     if (!silent) toast('Настройки сохранены');
   }
   function onThemeButton(theme) {
@@ -130,7 +132,7 @@
     if (!confirm('Сбросить все настройки ANWSC(Analizator)?')) return;
     settings = loadDefaults();
     try { localStorage.removeItem(KEY); } catch (e) {}
-    apply(); render(); toast('Настройки сброшены');
+    apply(); render(); notifySettings(); toast('Настройки сброшены');
   }
   function loadDefaults() {
     var out = {};
@@ -283,9 +285,10 @@
       toast('Нет соединения с интернетом');
       if (window.NetToolsErrors) window.NetToolsErrors.log('warn', 'network', 'Устройство перешло в офлайн-режим', { context: 'navigator.onLine=false' });
     });
+    // app.js загружается раньше настроек, поэтому после инициализации сообщаем ему,
+    // что можно планировать автотест и перерисовать графики под сохранённую тему/акцент.
+    notifySettings();
   }
-  init();
-
   window.NetToolsSettings = {
     get: function () { var o = {}; Object.keys(settings).forEach(function (k) { o[k] = settings[k]; }); return o; },
     set: set,
@@ -298,4 +301,8 @@
     autoTests: AUTO_TESTS,
     accents: ACCENTS
   };
+
+  // init() после экспорта API: notifySettings() из init() должен видеть window.NetToolsSettings
+  // (иначе app.js не сможет запланировать автотест при загрузке страницы).
+  init();
 })();

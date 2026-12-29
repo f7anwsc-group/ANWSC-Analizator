@@ -805,8 +805,9 @@
     var last = 0;
     function tick(now) {
       if (!graphPulse) return;
+      // В скрытой вкладке не крутим кадры вообще; пульс возобновится по visibilitychange.
+      if (document.hidden) { graphPulse = 0; return; }
       graphPulse = requestAnimationFrame(tick);
-      if (document.hidden) return;
       now = now || Date.now();
       if (now - last < 55) return;
       last = now;
@@ -2795,7 +2796,13 @@
   }
   onWindow('resize', queueChartRedraw);
   onWindow('orientationchange', queueChartRedraw);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { redrawCharts(); updateAutoTestInfo(); } });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) {
+      redrawCharts();
+      updateAutoTestInfo();
+      if (speedState.running) startGraphPulse();
+    }
+  });
   document.addEventListener('anwsc:theme', redrawCharts);
   document.addEventListener('anwsc:settings', function () { scheduleAutoTest(); redrawCharts(); });
   if (typeof MutationObserver === 'function' && document.documentElement) {

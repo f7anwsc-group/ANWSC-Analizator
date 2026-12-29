@@ -49,7 +49,10 @@ const document = {
   querySelectorAll() { return []; },
   createElement(tag) { return mkEl(tag); }, createElementNS(ns, tag) { return mkEl(tag); },
   getElementById(id) { return document.querySelector('#' + id); },
-  addEventListener() {}, removeEventListener() {},
+  _listeners: {},
+  addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); },
+  removeEventListener() {},
+  dispatchEvent(ev) { (this._listeners[(ev && ev.type) || ''] || []).forEach(f => { try { f(ev); } catch (e) {} }); return true; },
   body: mkEl('body'),
   documentElement: { setAttribute() {}, getAttribute() { return 'dark'; }, style: {}, dataset: {} },
   currentScript: null, hidden: false, visibilityState: 'visible',
@@ -348,8 +351,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('переключение темы и акцента обратно', document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.accent === 'emerald' && document.documentElement.dataset.density === 'comfortable');
   g.NetToolsSettings.set({ autoTest: '60' }, true);
   check('автотест скорости сохраняется в настройках', g.NetToolsSettings.get().autoTest === '60' && JSON.parse(localStorage.getItem('anwsc.settings.v1')).autoTest === '60' && typeof g.NetToolsApp.scheduleAutoTest === 'function');
+  check('выбор автотеста сразу обновляет индикатор расписания', els['#autoTestInfo'].hidden === false && /Автотест: каждые 1 ч/.test(els['#autoTestInfo'].textContent || ''), els['#autoTestInfo'].textContent);
   g.NetToolsSettings.set({ autoTest: 'off' }, true);
-  check('автотест можно выключить, по умолчанию off', g.NetToolsSettings.get().autoTest === 'off' && g.NetToolsSettings.defaults.autoTest === 'off');
+  check('автотест можно выключить, по умолчанию off', g.NetToolsSettings.get().autoTest === 'off' && g.NetToolsSettings.defaults.autoTest === 'off' && els['#autoTestInfo'].hidden === true);
   g.NetToolsApp.showTab('vpn');
   check('вкладка VPN открывается и доступна как вкладка по умолчанию', document.getElementById('tab-vpn').hidden === false && !!g.NetToolsSettings.tabs.vpn);
   g.NetToolsApp.showTab('speed');
